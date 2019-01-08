@@ -100,13 +100,32 @@ pub trait RangeStreamOnce: StreamOnce + Resetable {
 }
 ```
 
-Finally, there is `FullRangeStream`. A data source that implements this trait knows how much data it has buffered / how far it can see into the future. It provides access to the whole remaining data.
+Finally, there is `FullRangeStream`. A data source that implements this trait knows how much data it has buffered / how far it can see into the future. It provides access to the total currently available data.
 
 ```rust
 pub trait FullRangeStream: RangeStream {
     fn range(&self) -> Self::Range;
 }
 ```
+
+### Provided implementations
+
+`combine` supports `&str` and `&[u8]` as data source out of the box. It also provides some wrappers which add functionality to less capable, user defined stream types.
+
+|                        | &[T]            |
+|------------------------|                 |
+| trait StreamOnce       | 🗸            |
+|   ↳ type Item          | T               |
+|   ↳ type Range         | &[T]            |
+|   ↳ type Position      | PointerOffset   |
+|   ↳ type Error         | UnexpectedParse |
+| trait Positioned       | 🗸               |
+| trait Resetable        | Self = &[T]     |
+|   ↳ type Checkpoint    |                 |
+| trait RangeStreamOnce  | 🗸               |
+| trait FullRangeStream  | 🗸               |
+
+
 
 ## Error handling machinery
 
