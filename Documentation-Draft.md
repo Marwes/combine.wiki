@@ -147,7 +147,8 @@ pub struct ReadStream<R> { /* fields omitted */ } // R : Read
 | trait RangeStreamOnce   | x                 |                    |                        |
 | trait FullRangeStream   | x                 |                    |                        |
 | trait DefaultPositioned | x                 | x                  | x                      |
-|   ↳ type Positioner     |  IndexPositioner  |  IndexPositioner   |  IndexPositioner       |```
+|   ↳ type Positioner     |  IndexPositioner  |  IndexPositioner   |  IndexPositioner       |
+```
 
 
 ```
