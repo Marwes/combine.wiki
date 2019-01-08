@@ -113,8 +113,8 @@ pub trait FullRangeStream: RangeStream {
 `combine` supports `&str`, `&[u8]`, `Iterator` and `Read` as data source out of the box. 
 ```
 pub struct SliceStream<'a, T: 'a>(pub &'a [T]);
-pub struct IteratorStream<I>(_); // I : Iterator
-pub struct ReadStream<R> { /* fields omitted */ } // R : Read
+pub struct IteratorStream<I>( ... ); // I : Iterator
+pub struct ReadStream<R> { ... } // R : Read
 |                         | &str               | &[T], T : Clone  | SliceStream<T>    | IteratorStream<I>  | ReadStream<R : Read>   |
 |-------------------------|--------------------|------------------|-------------------|--------------------|------------------------|
 | trait StreamOnce        | x                  | x                | x                 | x                  | x                      |
@@ -122,7 +122,7 @@ pub struct ReadStream<R> { /* fields omitted */ } // R : Read
 |   ↳ type Range          |  &str              |  &[T]            |  &[T]             |   I::Item          |  u8                    |
 |   ↳ type Position       |  PointerOffset     |  PointerOffset   |  PointerOffset    |   ()               |  usize                 |
 |   ↳ type Error          |  StringStreamError |  UnexpectedParse |  UnexpectedParse  |   UnexpectedParse  |  Errors<u8, u8, usize> |
-|   ↳ fn is_partial       |  return false      |  return false    |  return false     |                    |  return false          |
+|   ↳ fn is_partial       |  return false      |  return false    |  return false     |   return false     |  return false          |
 | trait Positioned        | x                  | x                | x                 |                    |                        |
 | trait Resetable         | x                  | x                | x                 | x if I : Clone     |                        |
 |   ↳ type Checkpoint     |  &str              |  &[T]            |  &[T]             |                    |                        |
@@ -142,14 +142,14 @@ pub struct State<I, X> {
 }
 pub struct BufferedStream<I> where I: StreamOnce + Positioned,  { /* fields omitted */ }
 pub struct Stream<S>(pub S);
-|                         | PartialStream<S>         | State<S, X : Positioner>         | Buffered<S>              | easy::Stream<S>          |
+|                         | PartialStream<S>         | State<S, X : Positioner>         | BufferedStream<S>        | easy::Stream<S>          |
 |-------------------------|--------------------------|----------------------------------|--------------------------|--------------------------|
 | trait StreamOnce        | x if S : StreamOnce      | x                                | x                        | x if S : StreamOnce      |
 |   ↳ type Item           |  S::Item                 |  S::Item                         |  S::Item                 |  S::Item                 |
 |   ↳ type Range          |  S::Range                |  S::Range                        |  S::Range                |  S::Range                |
 |   ↳ type Position       |  S::Position             |  X::Positon                      |  S::Position             |  S::Position             |
 |   ↳ type Error          |  S::Error                |  S::Error                        |  S::Error                |  easy::ParseError<S>     |
-|   ↳ fn is_partial       |  return *true*           |  S::is_partial                   |  return *true*           |  return *true*           |
+|   ↳ fn is_partial       |  return *true*           |  return false                    |  return false            |  S::is_partial           |
 | trait Positioned        | x if S : Positioned      | x if S : Positioned              | x                        | x if S : Positioned      |
 | trait Resetable         | x if S : Resetable       | x if S : Resetable               | x even if S : !Resetable | x if S : Resetable       |
 |   ↳ type Checkpoint     |  S::Checkpoint           |  State<I::Checkp.., X::Checkp..> |  usize                   |  S::Checkpoint           |
