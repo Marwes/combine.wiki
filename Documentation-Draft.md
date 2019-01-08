@@ -12,6 +12,10 @@ Every parser in every language needs roughly these four things to work:
  - A way of gathering and returning the information it has found
  - A way to notify about Errors during parsing
 
+It may also support one or more of these extra functionalities
+ - Resume parsing / streaming of input data
+ - Giving location information of input data tokens (e.g. line, column for text input)
+
 `combine` tries to be as generic as possible in these things which results in quite a few trait bounds all over the place.
 
 The following chapters describe the `combine` way of these things and why they are the way they are. This helps a lot understanding error messages and dealing with sticks and stones.
@@ -22,7 +26,7 @@ This is all about the data to parse and how to feed it into the parser.
 
 For many use cases the full input data is available as `&str` or `&[u8]`. This is like the best food for any parser implementation because the parser can happily jump back to previous positions in the input data and can efficiently match constant subslices with `memcmp` because the input data is laid out in contiguous memory.
 
-`combine` wants to support more constrained environments: Imagine you collect your never ending input into a fixed size ring buffer. Suddenly the parser cannot use `memcmp` anymore because a ring buffers memory is not contiguous. A serial peripheral in a microcontroller can be even more contrained: It delivers its input byte by byte without any type of buffering.
+`combine` wants to support more constrained environments: Imagine you collect your never ending input into a fixed size ring buffer. Suddenly the parser cannot use `memcmp` anymore because a ring buffers memory is not contiguous. Or imagine a serial peripheral in a microcontroller which delivers its input byte by byte without any type of buffering.
 
 `combine` is also liberal in the type of the input data. It does not have to be a `char` or `u8`. Any type is allowed, as long as it is `Clone` and `PartialEq`.
 
@@ -34,7 +38,7 @@ To classify the abilities of the data source and to allow for more efficient par
    StreamOnce    Positioned    Resetable    RangeStreamOnce    FullRangeStream
          ^          |              ^          |  |                    |
          |----------┘              └----------┘  |                    |
-         └---------------------------------------┘                    |
+         └---------------------------------------┘                    |    <--- these arrows mean "requires"
                                                                       |
    \___________________________________/                              |
                    Stream                                             |
@@ -44,9 +48,65 @@ To classify the abilities of the data source and to allow for more efficient par
                              └----------------------------------------┘
 ```
 
-Every data sources need to implement the base trait `StreamOnce`. Depending on the capabilities of the data source, it may also implement the traits listed right of `StreamOnce`. The traits are ordered; traits to the right require more and more. `Stream` and `RangeStream` are abbreviations and refer to data sources that have all the combined 
+Every data sources need to implement the base trait `StreamOnce`. Depending on the capabilities of the data source, it may also implement the traits listed right of `StreamOnce`. The traits are ordered; traits to the right require more and more. `Stream` and `RangeStream` are abbreviations and are automatically implemented for data sources that implement all the traits enclosed by the braces `\__/`.
 
- This gives a method to gather one input element at a time. An input element is `char`, `u8` or any self defined type that implements `Clone` and `PartialEq`. No slices of multiple elements, no jumping back to previous input elements.
+`StreamOnce` provides a method to gather one input element at a time. An input element is `char`, `u8` or any self defined type that implements `Clone` and `PartialEq`. No slices of multiple elements, no jumping back to previous input elements. `StreamOnce` is also the trait that sets the most important associated types for a data source. The `Range` and `Position` associated types are only meaningful if the data source also implements `Positioned` / `RangeStreamOnce`. But because these types depend on the input element type, they are all defined together. (If a data source does not implement `RangeStreamOnce`, it simply sets it's `Range` type to its element type.)
+
+For reference, here is the `StreamOnce` definition:
+
+```rust
+pub trait StreamOnce {
+    type Item: Clone + PartialEq;
+    type Range: Clone + PartialEq;
+    type Position: Clone + Ord;
+    type Error: ParseError<Self::Item, Self::Range, Self::Position>;
+    fn uncons(&mut self) -> Result<Self::Item, StreamErrorFor<Self>>;
+    fn is_partial(&self) -> bool { ... }
+}
+```
+
+Next up the hierarchy is `Positioned`. The stream position is mostly opaque to the parser. It is not used to return to some previous position in the input data or to calculate lengths. The parser only ever uses it to order two positions (because `StreamOnce::Position : Ord`). Because `Position` has so few constraints, `combine` uses it to track line and column numbers for `&str` input on the fly.
+
+```rust
+pub trait Positioned: StreamOnce {
+    fn position(&self) -> Self::Position;
+}
+```
+
+Next up is `Resetable`. This trait allows the parser to return to a past position within the stream. Or, as seen from the contrary point of view, it allows to look into the future. This is used for combinators like `attempt()` or `choice()`.
+
+Note that the parser does clone the stream, it can only reset the stream to some position it has previously seen. (In context of `Resetable` that position is called a checkpoint.) This trait requires that the data source does some kind of buffering. It does not require the data source to use contiguous memory.
+
+(TODO: How to handle error, if the past is already deleted?).
+
+```rust
+pub trait Resetable {
+    type Checkpoint: Clone;
+    fn checkpoint(&self) -> Self::Checkpoint;
+    fn reset(&mut self, checkpoint: Self::Checkpoint);
+}
+```
+
+With a `RangeStreamOnce` data source, the parser becomes able to do zero copy parsing. The `StreamOnce::Range` type typically is a reference type as well as `Clone + PartialEq` and therefore allows for zero copy comparisions. It is possible to implement a `Range` type for non contiguous memory, but typically this type takes advantage of the continuity of the underlying memory.
+
+It extends the `Resetable` mechanism by allowing to calculate a distance between checkpoints. The two `usize`s refer to number of elements. In the case of `&str`, this refers to the number of unicode codepoints, not to the number of bytes.
+
+```rust
+pub trait RangeStreamOnce: StreamOnce + Resetable {
+    fn uncons_range(&mut self, size: usize) -> Result<Self::Range, StreamErrorFor<Self>>;
+    fn uncons_while<F>(&mut self, f: F) -> Result<Self::Range, StreamErrorFor<Self>>
+        where F: FnMut(Self::Item) -> bool;
+    fn distance(&self, end: &Self::Checkpoint) -> usize;
+}
+```
+
+Finally, there is `FullRangeStream`. A data source that implements this trait knows how much data it has buffered / how far it can see into the future. It provides access to the whole remaining data.
+
+```rust
+pub trait FullRangeStream: RangeStream {
+    fn range(&self) -> Self::Range;
+}
+```
 
 ## Error handling machinery
 
