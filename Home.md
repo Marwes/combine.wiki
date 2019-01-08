@@ -1,3 +1,3 @@
 Welcome to the combine wiki!
 
-[Documentation Draft](DocumentationDraft)
+[Documentation-Draft](DocumentationDraft)
