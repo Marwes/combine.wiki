@@ -110,46 +110,29 @@ pub trait FullRangeStream: RangeStream {
 
 ### Provided implementations
 
-`combine` supports `&str`, `&[u8]`, `Iterator` and `Read` as data source out of the box. It also provides some wrappers which add functionality to less capable, user defined stream types.
+`combine` supports `&str`, `&[u8]`, `Iterator` and `Read` as data source out of the box. 
 
-```
-|                         | &[T], T : Clone  | &str               |
-|-------------------------|------------------|--------------------|
-| trait StreamOnce        | x                | x                  |
-|   ↳ type Item           |  T               |  char              |
-|   ↳ type Range          |  &[T]            |  &str              |
-|   ↳ type Position       |  PointerOffset   |  PointerOffset     |
-|   ↳ type Error          |  UnexpectedParse |  StringStreamError |
-|   ↳ fn is_partial       |  return false    |  return false      |
-| trait Positioned        | x                | x                  |
-| trait Resetable         | x                | x                  |
-|   ↳ type Checkpoint     |  &[T]            |  &str              |
-| trait RangeStreamOnce   | x                | x                  |
-| trait FullRangeStream   | x                | x                  |
-| trait DefaultPositioned | x                | x                  |
-|   ↳ type Positioner     |  IndexPositioner |  SourcePosition    |
-```
 ```
 pub struct SliceStream<'a, T: 'a>(pub &'a [T]);
 pub struct IteratorStream<I>(_); // I : Iterator
 pub struct ReadStream<R> { /* fields omitted */ } // R : Read
-|                         | SliceStream<T>    | IteratorStream<I>  | ReadStream<R : Read>   |
-|-------------------------|-------------------|--------------------|------------------------|
-| trait StreamOnce        | x                 | x                  | x                      |
-|   ↳ type Item           |  &T               |   I::Item          |  u8                    |
-|   ↳ type Range          |  &[T]             |   I::Item          |  u8                    |
-|   ↳ type Position       |  PointerOffset    |   ()               |  usize                 |
-|   ↳ type Error          |  UnexpectedParse  |   UnexpectedParse  |  Errors<u8, u8, usize> |
-|   ↳ fn is_partial       |  return false     |                    |  return false          |
-| trait Positioned        | x                 |                    |                        |
-| trait Resetable         | x                 | x if I : Clone     |                        |
-|   ↳ type Checkpoint     |  &[T]             |                    |                        |
-| trait RangeStreamOnce   | x                 |                    |                        |
-| trait FullRangeStream   | x                 |                    |                        |
-| trait DefaultPositioned | x                 | x                  | x                      |
-|   ↳ type Positioner     |  IndexPositioner  |  IndexPositioner   |  IndexPositioner       |
+|                         | &[T], T : Clone  | &str               | SliceStream<T>    | IteratorStream<I>  | ReadStream<R : Read>   |
+|-------------------------|------------------|--------------------|-------------------|--------------------|------------------------|
+| trait StreamOnce        | x                | x                  | x                 | x                  | x                      |
+|   ↳ type Item           |  T               |  char              |  &T               |   I::Item          |  u8                    |
+|   ↳ type Range          |  &[T]            |  &str              |  &[T]             |   I::Item          |  u8                    |
+|   ↳ type Position       |  PointerOffset   |  PointerOffset     |  PointerOffset    |   ()               |  usize                 |
+|   ↳ type Error          |  UnexpectedParse |  StringStreamError |  UnexpectedParse  |   UnexpectedParse  |  Errors<u8, u8, usize> |
+|   ↳ fn is_partial       |  return false    |  return false      |  return false     |                    |  return false          |
+| trait Positioned        | x                | x                  | x                 |                    |                        |
+| trait Resetable         | x                | x                  | x                 | x if I : Clone     |                        |
+|   ↳ type Checkpoint     |  &[T]            |  &str              |  &[T]             |                    |                        |
+| trait RangeStreamOnce   | x                | x                  | x                 |                    |                        |
+| trait FullRangeStream   | x                | x                  | x                 |                    |                        |
+| trait DefaultPositioned | x                | x                  | x                 | x                  | x                      |
+|   ↳ type Positioner     |  IndexPositioner |  SourcePosition    |  IndexPositioner  |  IndexPositioner   |  IndexPositioner       |
 ```
-
+`combine` also provides some wrappers which add functionality to less capable, stream types or alter their behaviour.
 
 ```
 pub struct PartialStream<S>(pub S);
@@ -158,7 +141,7 @@ pub struct State<I, X> {
     pub positioner: X,
 }
 pub struct BufferedStream<I> where I: StreamOnce + Positioned,  { /* fields omitted */ }
-pub struct Stream<S>(pub S);
+pub struct easy::Stream<S>(pub S);
 |                         | PartialStream<S>         | State<S, X : Positioner>         | Buffered<S>              | easy::Stream<S>          |
 |-------------------------|--------------------------|----------------------------------|--------------------------|--------------------------|
 | trait StreamOnce        | x if S : StreamOnce      | x                                | x                        | x if S : StreamOnce      |
