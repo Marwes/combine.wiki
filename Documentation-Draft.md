@@ -65,7 +65,7 @@ pub trait StreamOnce {
 }
 ```
 
-Next up the hierarchy is `Positioned`. The stream position is mostly opaque to the parser. It is not used to return to some previous position in the input data or to calculate lengths/distances. The parser only ever uses it to order two positions (`StreamOnce::Position : Ord`). Because `Position` has so few constraints, `combine` uses it to track line and column numbers for `&str` input on the fly.
+Next up the hierarchy is `Positioned`. The stream position is mostly opaque to the parser. It is not used to return to some previous position in the input data or to calculate lengths/distances. The parser only ever uses it to order two positions (`StreamOnce::Position : Ord`). Because `Position` has so few constraints, `combine` uses it to track line and column numbers for `&str` input on the fly. Of course this extra work is Opt-In.
 
 ```rust
 pub trait Positioned: StreamOnce {
@@ -110,21 +110,75 @@ pub trait FullRangeStream: RangeStream {
 
 ### Provided implementations
 
-`combine` supports `&str` and `&[u8]` as data source out of the box. It also provides some wrappers which add functionality to less capable, user defined stream types.
+`combine` supports `&str`, `&[u8]`, `Iterator` and `Read` as data source out of the box. It also provides some wrappers which add functionality to less capable, user defined stream types.
 
-|                        | &[T]            |
-|------------------------|                 |
-| trait StreamOnce       | 🗸            |
-|   ↳ type Item          | T               |
-|   ↳ type Range         | &[T]            |
-|   ↳ type Position      | PointerOffset   |
-|   ↳ type Error         | UnexpectedParse |
-| trait Positioned       | 🗸               |
-| trait Resetable        | Self = &[T]     |
-|   ↳ type Checkpoint    |                 |
-| trait RangeStreamOnce  | 🗸               |
-| trait FullRangeStream  | 🗸               |
+```
+|                         | &[T], T : Clone  | &str               |
+|-------------------------|------------------|--------------------|
+| trait StreamOnce        | x                | x                  |
+|   ↳ type Item           |  T               |  char              |
+|   ↳ type Range          |  &[T]            |  &str              |
+|   ↳ type Position       |  PointerOffset   |  PointerOffset     |
+|   ↳ type Error          |  UnexpectedParse |  StringStreamError |
+|   ↳ fn is_partial       |  return false    |  return false      |
+| trait Positioned        | x                | x                  |
+| trait Resetable         | x                | x                  |
+|   ↳ type Checkpoint     |  &[T]            |  &str              |
+| trait RangeStreamOnce   | x                | x                  |
+| trait FullRangeStream   | x                | x                  |
+| trait DefaultPositioned | x                | x                  |
+|   ↳ type Positioner     |  IndexPositioner |  SourcePosition    |
+```
+```
+pub struct SliceStream<'a, T: 'a>(pub &'a [T]);
+pub struct IteratorStream<I>(_); // I : Iterator
+pub struct ReadStream<R> { /* fields omitted */ } // R : Read
+```
+```
+|                         | SliceStream<T>    | IteratorStream<I : Iterator>  | ReadStream<R : Read>   |
+|-------------------------|-------------------|-------------------------------|------------------------|
+| trait StreamOnce        | x                 | x                             | x                      |
+|   ↳ type Item           |  &T               |   I::Item                     |  u8                    |
+|   ↳ type Range          |  &[T]             |   I::Item                     |  u8                    |
+|   ↳ type Position       |  PointerOffset    |   ()                          |  usize                 |
+|   ↳ type Error          |  UnexpectedParse  |   UnexpectedParse             |  Errors<u8, u8, usize> |
+|   ↳ fn is_partial       |  return false     |                               |  return false          |
+| trait Positioned        | x                 |                               |                        |
+| trait Resetable         | x                 | x if I : Clone                |                        |
+|   ↳ type Checkpoint     |  &[T]             |                               |                        |
+| trait RangeStreamOnce   | x                 |                               |                        |
+| trait FullRangeStream   | x                 |                               |                        |
+| trait DefaultPositioned | x                 | x                             | x                      |
+|   ↳ type Positioner     |  IndexPositioner  |  IndexPositioner              |  IndexPositioner       |
+```
 
+
+```
+pub struct PartialStream<S>(pub S);
+pub struct State<I, X> {
+    pub input: I,
+    pub positioner: X,
+}
+pub struct BufferedStream<I> where I: StreamOnce + Positioned,  { /* fields omitted */ }
+```
+```
+|                         | PartialStream<S>         | State<S, X : Positioner>         | Buffered<S>              |
+|-------------------------|--------------------------|----------------------------------|--------------------------|
+| trait StreamOnce        | x if S : StreamOnce      | x                                | x                        |
+|   ↳ type Item           |  S::Item                 |  S::Item                         |  S::Item                 |
+|   ↳ type Range          |  S::Range                |  S::Range                        |  S::Range                |
+|   ↳ type Position       |  S::Position             |  X::Positon                      |  S::Position             |
+|   ↳ type Error          |  S::Error                |  S::Error                        |  S::Error                |
+|   ↳ fn is_partial       |  return *true*           |  S::is_partial                   |  return *true*           |
+| trait Positioned        | x if S : Positioned      | x if S : Positioned              | x                        |
+| trait Resetable         | x if S : Resetable       | x if S : Resetable               | x even if S : !Resetable |
+|   ↳ type Checkpoint     |  S::Checkpoint           |  State<I::Checkp.., X::Checkp..> |  usize                   |
+| trait RangeStreamOnce   | x if S : RangeStreamOnce | x if S : RangeStreamOnce         |                          |
+| trait FullRangeStream   | x if S : FullRangeStream | x if S : FullRangeStream         |                          |
+| trait DefaultPositioned |                          | x                                |                          |
+|   ↳ type Positioner     |                          |  IndexPositioner                 |                          |
+
+```
 
 
 ## Error handling machinery
