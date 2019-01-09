@@ -123,6 +123,7 @@ The following table lists the implemented traits and the resulting types for eac
 pub struct SliceStream<'a, T: 'a>(pub &'a [T]);
 pub struct IteratorStream<I>( ... ); // I : Iterator
 pub struct ReadStream<R> { ... } // R : Read
+
 |                         | &str               | &[T], T : Clone  | SliceStream<T>    | IteratorStream<I>  | ReadStream<R : Read>   |
 |-------------------------|--------------------|------------------|-------------------|--------------------|------------------------|
 | trait StreamOnce        | x                  | x                | x                 | x                  | x                      |
@@ -144,7 +145,9 @@ pub struct ReadStream<R> { ... } // R : Read
  - `PartialStream`: Wrapping the data source in this type changes the parser behaviour: If the parser hits the end of the input stream and has not found any error yet, it will gracefully ask for more data instead of erroring.
    - As you can see below, not all wrappers propagate the `is_partial()` return value from its wrapped type. That's why you should apply this wrapper last if you chain multiple wrappers.
  - `State`: Wrapping in `State` changes the `Position` type. You can either choose your own `Positioner` by wrapping with `State::with_positioner(s, x)` or using the default positioner by wrapping with `State::new(s)`. You find the used default positioner in the last row in the two tables above and below. Because position tracking is stateful, the corresponding state (the struct that implements `Positioner`) must be included when creating checkpoints. The `State` wrapper is reused as `Checkpoint` type, but that is only an implementation detail. TODO (ref to transform, line/col, ..)
- - `BufferedStream`: As you can see in the table above, `IteratorStream` and `ReadStream` don't implement `Positioned` and `Resetable` and therefore not `Stream`. To use most of the parser combinators the input type must at least be a `Stream`. `BufferedStream` uses `VecDeque` internally to add `Resetable` and `Positioned` to a `StreamOnce` data source. When creating the wrapper, you must define the size of the ring buffer / the look ahead ability. TODO old data deleted?
+ - `BufferedStream`: As you can see in the table above, `IteratorStream` and `ReadStream` don't implement `Positioned` and `Resetable` and therefore not `Stream`. But most of the parser combinators require the input type to be at least a `Stream`. `BufferedStream` helps with that. `BufferedStream` uses a fixed size `VecDeque` to add `Resetable` and `Positioned` to a `StreamOnce` data source. 
+   - What happens if the parser wants to reset to a checkpoint that has already been removed from the ring buffer? `BufferedStream` always allows to `reset()` to any previous checkpoint, but when the parser calls `uncons()` afterwards, the stream will return `Err()` with a static string error message: "Backtracked to far". When creating the wrapper, you must define the size of the ring buffer / the look ahead ability. The buffer size must fit your parsing problem. Note that `BufferedStream` does not read items from the underlying stream in advance, but only when needed.
+ - `easy::Stream` (Don't confuse that with the trait `Stream`): This Wrapper changes the `Error` type to `easy::ParserError`. The default error type (except for `ReadStream`) is `StringStreamError` or `UnexpectedParse`. These error types are simple enums without any associated data. These errors types do not track the kind of error or the position of the error in the input data. This is good for no_std environments where allocating is difficult. But when you are interested in more exact details about the parser error and you are fine with allocating all error messages into a `Vec<>`, then just wrap a data source in an `easy::Stream`. See the chapter about the error machinery for more details.
 
 
 ```
@@ -154,7 +157,8 @@ pub struct State<I, X> {
     pub positioner: X,
 }
 pub struct BufferedStream<I> where I: StreamOnce + Positioned,  { /* fields omitted */ }
-pub struct Stream<S>(pub S);
+pub struct easy::Stream<S>(pub S);
+
 |                         | PartialStream<S>         | State<S, X : Positioner>         | BufferedStream<S>        | easy::Stream<S>          |
 |-------------------------|--------------------------|----------------------------------|--------------------------|--------------------------|
 | trait StreamOnce        | x if S : StreamOnce      | x                                | x                        | x if S : StreamOnce      |
