@@ -181,7 +181,29 @@ pub struct easy::Stream<S>(pub S);
 | trait DefaultPositioned |                          | x                                |                          |                          |
 |   ↳ type Positioner     |                          |  IndexPositioner                 |                          |                          |
 ```
+### Best practices
 
+First you need to answer a few questions about your data source `s`.
+
+ - Is your DataSouce neither a slice nor an `Iterator` nor a `Read`?
+    - You could implement `StreamOnce` and siblings, but I recommend implementing `Iterator` or `Read` instead and use the wrappers:
+    - `let s = BufferedStream::new(IteratorStream::new(i), 100);` if your source `i` is an `Iterator`.
+    - `let s = BufferedStream::new(ReadStream::new(r), 100);` if your source `r` is an `io::Read`.
+      - Todo: Why does the `ReadStream` rust doc also wrap with `State`?
+
+ - Do you want nice human readable errors? (and you have `std` available)
+    - Do `let s = easy::Stream(s);` if ` s : &str` or `s : &[T]`. Use `map(|e| e.translate_position(s))` on all parser errors.
+    - Do `let s = easy::Stream(State::new(s));` if `s : &str` and if you are interested in line/column information.
+    - Do `let s = BufferedStream::new(easy::Stream(State::new(IteratorStream::new(i))), 100);` if `i : Iterator`
+    - Do `let s = BufferedStream::new(easy::Stream(State::new(ReadStream::new(r))), 100);` if `r : Read`
+      - Todo: Why does the `ReadStream` rust doc also wrap with `State`? Because `easy::Stream` is inside of `BufferedStream`. But why is that so important?
+
+ - Is your data source `s : &[T]` a slice but cloning `T` is too much overhead?
+    - Use `SliceStream(s)` instead of `s` (and combine like `easy::Stream(SliceStream(s))`)
+
+ - Is your data arriving in parts?
+    - Does waiting for more data and retrying the parsing from the beginning is too much overhead? (> 1kb object size, more than 100 objects per second)
+       - Use `PartialStream(s)`. `PartialStream` should be the outermost wrapper. See section TODO for more details.
 
 
 ## Error handling machinery
