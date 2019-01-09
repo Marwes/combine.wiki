@@ -110,7 +110,15 @@ pub trait FullRangeStream: RangeStream {
 
 ### Provided implementations
 
-`combine` supports `&str`, `&[u8]`, `Iterator` and `Read` as data source out of the box. 
+`combine` supports `&str`, `&[T]`, `Iterator` and `Read` as data source out of the box.
+
+ - `&str` and `&[T]` (if T:Clone) can just be used as input for parsing.
+   - If `T` in `&[T]` is not `Clone` or if cloning is expensive, the `SliceStream` wrapper comes to the rescue. Wrapping the input slice in this type makes the `Item` a `&T`.
+ - Any `Iterator` can be turned into a data source by wrapping it in `IteratorStream` with `IteratorStream::new(intoiter)`.
+ - Any `std::io::Read` byte source can be turned into a data source by wrapping it in `ReadStream` with `ReadStream::new(read)`.
+
+The following table lists the implemented traits and the resulting types for each of the mentioned data sources.
+
 ```
 pub struct SliceStream<'a, T: 'a>(pub &'a [T]);
 pub struct IteratorStream<I>( ... ); // I : Iterator
@@ -131,8 +139,13 @@ pub struct ReadStream<R> { ... } // R : Read
 | trait DefaultPositioned | x                  | x                | x                 | x                  | x                      |
 |   ↳ type Positioner     |  SourcePosition    |  IndexPositioner |  IndexPositioner  |  IndexPositioner   |  IndexPositioner       |
 ```
-
 `combine` also provides some wrappers which add functionality to less capable, stream types or alter their behaviour.
+
+ - `PartialStream`: Wrapping the data source in this type changes the parser behaviour: If the parser hits the end of the input stream and has not found any error yet, it will gracefully ask for more data instead of erroring.
+   - As you can see below, not all wrappers propagate the `is_partial()` return value from its wrapped type. That's why you should apply this wrapper last if you chain multiple wrappers.
+ - `State`: Wrapping in `State` changes the `Position` type. You can either choose your own `Positioner` by wrapping with `State::with_positioner(s, x)` or using the default positioner by wrapping with `State::new(s)`. You find the used default positioner in the last row in the two tables above and below. Because position tracking is stateful, the corresponding state (the struct that implements `Positioner`) must be included when creating checkpoints. The `State` wrapper is reused as `Checkpoint` type, but that is only an implementation detail. TODO (ref to transform, line/col, ..)
+ - `BufferedStream`: As you can see in the table above, `IteratorStream` and `ReadStream` don't implement `Positioned` and `Resetable` and therefore not `Stream`. To use most of the parser combinators the input type must at least be a `Stream`. `BufferedStream` uses `VecDeque` internally to add `Resetable` and `Positioned` to a `StreamOnce` data source. When creating the wrapper, you must define the size of the ring buffer / the look ahead ability. TODO old data deleted?
+
 
 ```
 pub struct PartialStream<S>(pub S);
