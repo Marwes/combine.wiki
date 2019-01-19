@@ -274,6 +274,15 @@ let output = tools.easy_parse(input).unwrap().0;
 
 ```
 
+### Finding the output type
+
+The output type of all combinators is stated in the documentation, where as a little hidden.
+
+First, go to the documentation of the combinator [combine::parser::repeat::many](https://docs.rs/combine/3.6.6/combine/parser/repeat/fn.many.html). Click on the return type, here [combine::parser::repeat::Many](https://docs.rs/combine/3.6.6/combine/parser/repeat/struct.Many.html). Expand the `impl<..> Parser for X` section. Then you find the exact type next to `type Output`.
+
+In case of many, this type is `F`, meaning that you can choose any type (via a type hint via `.map()`) as long as `F: Extend<P::Output> + Default`.
+
+Another example: `range::recognize` has the output `type Output = <P::Input as StreamOnce>::Range`. Your `Range` type is probably `&str` or `&[u8]`, but you can look up your exact range type in the two tables in the [input machinery](Input-Machinery) documentation.
 
 ### Miscellaneous
 
@@ -281,7 +290,6 @@ let output = tools.easy_parse(input).unwrap().0;
  - `choice::optional()` can be helpful.
  - `repeat::escaped()` helps parsing escaped strings.
 
- - doc output type
 ## Going forward
 
 I recommend to take a look at all the parses and combinators from the `parser` module. This tutorial only mentioned the most important ones, but the more you know the parser toolbox, the better your parsers become.
