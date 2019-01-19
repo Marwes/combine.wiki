@@ -278,7 +278,7 @@ let output = tools.easy_parse(input).unwrap().0;
 
 The output type of all combinators is stated in the documentation, where as a little hidden.
 
-First, go to the documentation of the combinator [combine::parser::repeat::many](https://docs.rs/combine/3.6.6/combine/parser/repeat/fn.many.html). Click on the return type, here [combine::parser::repeat::Many](https://docs.rs/combine/3.6.6/combine/parser/repeat/struct.Many.html). Expand the `impl<..> Parser for X` section. Then you find the exact type next to `type Output`.
+First, go to the documentation of the combinator [`combine::parser::repeat::many`](https://docs.rs/combine/3.6.6/combine/parser/repeat/fn.many.html). Click on the return type, here [`combine::parser::repeat::Many`](https://docs.rs/combine/3.6.6/combine/parser/repeat/struct.Many.html). Expand the `impl<..> Parser for X` section. Then you find the exact type next to `type Output`.
 
 In case of many, this type is `F`, meaning that you can choose any type (via a type hint via `.map()`) as long as `F: Extend<P::Output> + Default`.
 
