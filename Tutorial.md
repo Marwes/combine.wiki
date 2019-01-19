@@ -1,0 +1,325 @@
+
+## Code Structure
+
+For this quickstart tutorial, I assume that your input is `&str` and that you want extended error information. `combine` is much more flexible regarding its data source and error handling. See the chapter "Inner Machinery" for all the options.
+
+Let's start by structuring your parsing code correctly from the beginning.
+The 'Hello combine' example works, but only because we do not use any of our parsers twice. It is idiomatic to put the main parser into it's own function and to add a wrapper function `decode()` for organizational stuff like transforming the error type. That has the additional benefit of easier testability.
+
+This code does the same parsing as 'Hello combine' example in listing A-1 from the first chapter. Errors are returned as String, although you should convert them to your own error type instead. The only real difference is, that I wrapped the input in State::new(). Through some magic, this adds line and column information to the parser errors.
+
+```rust
+# use combine::parser::range::{range, take_while1};
+# use combine::parser::repeat::{sep_by};
+# use combine::parser::Parser;
+# use combine::stream::{RangeStream, state::State};
+# use combine::error::ParseError;
+# 
+// Copy the fn header as is, only change ------------╮
+//                                                   v
+fn tools<'a, I>() -> impl Parser<Input = I, Output = Vec<&'a str>>
+    where I: RangeStream<Item = char, Range=&'a str>,
+          I::Error: ParseError<I::Item, I::Range, I::Position>,
+{
+    let tool = take_while1(|c : char| c.is_alphabetic());
+    sep_by(tool, range(", "))
+}
+
+fn decode(input : &str) -> Result<Vec<&str>, String> {
+    match tools().easy_parse(State::new(input)) {
+        Ok((output, _remaining_input)) => Ok(output),
+        Err(err) => Err(format!("{} in `{}`", err, input)),
+    }
+}
+
+let input = "Hammer, Saw, Drill";
+let output = decode(input).unwrap();
+```
+*Listing T-1 - 'Hello combine' example, extended*
+
+Any parser that we want to use more than once must be defined in the form `fn xyz() -> impl Parser`, like `tools` in the above example. To use such a parser, you must call the function instead of using it like a variable: `tools()` in listing 1-2 vs `tools` in listing 1-1.
+
+Whenever you create new `fn` parsers, just copy the whole `fn` header from this example, including the `where` clause. Change the function name and adapt the `Output` type. The `I::Error` line is noisy, but unfortunately necessary due to rust-lang/rust#24159. If that is too noisy for you, see chapter TODO.
+
+## Parsing
+
+Parsing starts at the beginning of the input. The parser then goes forward character by character, after every step deciding what to do next. It can go back a few steps and try something else if it hit a dead end in its logic. It can decide its decoding path on data it has seen previously.
+
+Each parser returns some output value which is assembled from the processed characters and/or the output of nested parsers. A parser can alternatively return an error condition if the input did not match its expectations.
+
+For all primitive parsers like `digit()` applies: If a parser read and processed some bytes from the input stream, the bytes are consumed and subsequent parsers start where the previous one finished. There are special combinators which brake this rule.
+
+## Understanding the Output type
+
+To write parsers effectively, you must understand what happens with the output values.
+
+At the end, there is only a single output type/value. This type/value must contain all the information you want to extract.
+
+During the parsing process, new outputs arise, some outputs are `map()`ped to different types, some are merged and some are dropped. Fortunately, there is an expressive toolset to manage this.
+
+Let's first look at a parser that has no nested parsers: `parser::char::digit()`. This parser has the output type `char` and consumes one character of the input stream. The output value will be the consumed character. It errors if the consumed character is no digit (0-9).
+
+The most basic combination of parsers is chaining. This can be done by putting them in a tuples. The output of that tuple parser is also a tuple.
+
+```rust
+let two_digits = (digit(), digit()); // Output = (char, char)
+```
+
+Only chaining parsers would make the output type very complicated very soon. Fortunately, we have several options:
+ - Drop (unneeded) parts of the output type by mapping or processing it:
+    `let first_digit = (digit(), digit()).map(|(digit1, _digit2)| digit1);`
+    Note: There are often more expressive helpers like `skip` or `with`:
+    `let first_digit = digit().skip(digit());`
+ - Collect repeating elements into a `Vec` or similar.
+ - Ignoring a complicated output type and instead taking a `&str` slice of what has been consumed: `let two_digits_str = recognize( (digit(), digit()) );`
+ - Assemble your (complex/recursive) output type, for example `json::Value`.
+
+But there is no fits-all strategy, it all depends on your parsing problem.
+
+## Understand your parsing problem
+
+Research your parsing problem. Make sure you really understand what you want to parse. If, for example you want to parse a JPEG header:
+ - Is there an official specification?
+ - Does the real world follow the specification? (often not 100%)
+ - Search for other resources like blog posts, they may contain helpful clues. 
+ - Gather examples from different sources, and include them in you tests to catch problems early on.
+
+## Sketch your desired output
+
+Sketch the type structure that the parser should ideally return. Decide if the parser output needs to be owned (`String`, ...) or if you want to exercise zero-copy so the output references parts of the input (`&str`, ...).
+
+## Learn by example
+
+That was a lot of information, but you have not yet any clue on how to write parsers yet? Let's go step by step by showing little examples and explain what common problem they solve.
+
+All parsers and combinators live in the `parser` module, even if some of them are reexported to the main module. In the following chapters, we assume `use combine::parser::*;`
+
+### Parse constant characters/slices
+
+Often, a format contains some constant parts. You need to check for their existence, but they don't matter for the parsers output.
+
+Use `char::char('x')` for characters and `range::range("abcde")` for slices. The output type of these parsers is `char` and `&str` respectively. You learn how to ignore output in a few sections.
+
+### Parse character classes, for example whitespace
+
+Human readable formats like JSON ignore whitespace (spaces, tabs, newlines). `char::space()` parses all whitespace characters according to the unicode White_Space category. Look into the `parser::char` module for more predefined character classes.
+
+Use `item::satisfy` to define your own character classes. For example `item::satisfy(|c| c != '\n')` parses everything except a newline.
+
+The output of each of these parsers is the `char` they have matched.
+
+### Parse consecutive whitespace or words
+
+But all those parsers just match a single letter. Sometimes we want to parse words or consecutive whitespace. This can be done by using the parser combinators from `parser::repeat`.
+
+If you want to ignore the matched characters, you can use `repeat::skip_*` functions:
+ - `skip_many(space())` - 0 or more whitespace characters (same as `char::spaces()`)
+ - `skip_many1(space())` - 1 or more whitespace characters
+ - `skip_count(4, space())` - exactly 4 whitespace characters
+ - `skip_count_min_max(1, 4, space())` - 1 to 4 whitespace characters
+ - `skip_until(item::satisfy(|c| c != '\n'))` - everything until the end of line
+
+The `skip_*` combinators have the output type `()`, but they nonetheless consume from the input stream.
+
+On the other hand, if you want to have the consumed slice as output, things are more complicated. If you spotted `repeat::many()` I must disappoint you. `many` should be used on a higher level, but it is not very performant for characters.
+
+These are your alternatives, depending on how you can describe the characters to consume.
+
+ - `range::recognize(repeat::skip_many1(char::letter()))` - Use this if you want to describe the range of interest as a combination of other parsers. Because the output of the inner parsers doesn't matter, you can use the `skip_*` combinators. `recognize` will then look at what has been consumed by its inner parser(s) and use that range/slice as its output.
+ - `range::take_while1(|c| c.is_alphabetic())` - Here you can inspect characters using a closure. Similar to `skip_until(item::satisfy(..))` (but inverse logic).
+ - `range::take_until_range(">>>")` - Wait for a constant and return everything that has been consumed before that constant occurred.
+ - Do not do this: `repeat::many1(char::letter()).map(|m : String| m)` -  `many` and `many1` collect into a collection (e.g. `String` or `Vec`). During processing, these collections may resize a few times. Also, borrowing from the input is not possible. (The `map` is used to give a type hint.)
+
+### Transforming the output
+
+At any time, you can manipulate the output value. You can for example drop some parts of it or parse a `&str` made of digits to an `u32`.
+
+The relevant functions are part of the `Parser` trait, so you use the `.` notation: `digit().map(|d| d)`.
+
+```rust
+    fn map<>(self, f: impl FnMut(O) -> B) -> impl Parser<Output = B> {}
+    fn and_then<>(self, f: impl FnMut(O) -> Result<B, S_ERR>) -> impl Parser<Output = B> {}
+    fn flat_map<>(self, f: impl FnMut(O) -> Result<B, P_ERR>) -> impl Parser<Output = B> {}
+```
+
+The return value of these three functions is a parser again. This is similar to calling `map()` on an `std::iter::Iterator`, which returns an `impl Iterator` again. Like `Iterator`, after combining all the parsers, you have not parsed anything yet, just created an instance of a complex type that is able to lazily parse your input. Iterating starts when calling `next()`, parsing starts when calling `parse*()`.
+
+What is the difference between these functions and when to use them?
+ - `map()` allows you to map the output to another type. For example you can convert a `&str` to a `String`, or move some values from tuple form into a custom struct. The closure is not able to return an error.
+     + `(a(), b()).map(|(a, b)| MyType { a: a, b: b} )`
+     + `recognize(skip_many1(letter())).map(|s| s.to_string())`
+ - `and_then()` is the most capable of the three functions. In contrast to `map()`, the closure returns a `Result<>`. Use this if your transformation may fail, for example if you want to parse some digits into a numeric type. 
+     + `recognize(skip_many1(digit())).and_then(|digits : &str| digits.parse::<u32>().map_err(StreamErrorFor::<I>::other) )`
+     + You can use any constructor of the `error::StreamError` trait to create an error. The most helpful constructors are:
+         * `StreamErrorFor::<I>::other(some_std_error)`
+         * `StreamErrorFor::<I>::message_message(format!("{}", xyz))`
+         * `StreamErrorFor::<I>::message_static_message("Not supported")`
+ - `flat_map()` is very similar to `and_then()`, but they differ in the error type the closure must return. Use `flat_map()` if you want to parse some output in more detail with another parser. (see its documentation)
+     + `and_then()` takes an `error::StreamError` where as `flat_map()` takes an `error::ParseError`.
+     + `and_then()` will add position information to the error automatically, for `flat_map()` you have to take care of that yourself. You may need to transform the position information.
+     + `and_then()` will handle partial parsing efficiently, `flat_map()` will not. (?)
+     + Conclusion: You probably want `and_then()`
+
+There are two more very helpful functions:
+
+ - `parser1.skip(parser2)` executes both parsers, but ignores the output of `parser2`
+     + Equivalent to `((parser1, parser2)).map(|(a, b)| a)`
+ - `parser1.with(parser2)` executes both parsers, but ignores the output of `parser1`
+     + Equivalent to `((parser1, parser2)).map(|(a, b)| b)`
+
+This is for example handy to ignore whitespace in human readable formats: `identifier().skip(spaces())`.
+
+
+### Dynamic parsing 1
+
+You often need to choose a child parser depending on some condition. For example in JSON, you want to parse a list of objects after a `[` and a list of key/object pairs after a `{`. Or you want to parse an escaped string after a `"` and a number when you encounter a digit. One way to archive this are the functions `then()` and `then_partial()` which are also defined on the `Parser` trait.
+
+```rust
+    fn then(self, f: impl FnMut(O) -> impl Parser) -> impl Parser {}
+    fn then_partial(self, f: FnMut(&mut O) -> impl Parser) -> impl Parser {}
+```
+
+`then()` take the parsers output by move, `then_partial()` by reference. `then_partial()` can be more performant when doing partial parsing, because the output value of the previous parser can be persisted and does not need to be created again.
+
+The closure given to `then()` can return different parsers depending on the output of the previous parser. The returned parser is executed next.
+
+Because of rust requirements, all code paths in the closure must return the same `impl Parser` type. This can be achieved by wrapping different parsers in an `enum Either{ Left(p1), Right(p2) }` kind of type. All parsers have two convenience functions `left()` and `right()` that do this wrapping. You can apply this recursive, but then you need to use the fully qualified function call syntax. This is how it looks in action:
+
+```rust
+item::any().then(|c| {
+    if c == '{' {
+        parse_key_value_pairs().left()
+    } else if c == '[' {
+        // .right().right() does not work because the second .right() would be called on the Either type from the `either` crate.
+        Parser::right(parse_list().right())
+    } else {
+        Parser::right(error::unexpected_any(c).expected("`{` or `[`").left())
+        // The error will look like this: 
+        //   Unexpected `<`
+        //   Expected `{` or `[`
+        // Unfortunately the position of the error is one off
+    }
+    // the return type is Either<impl Parser, Either<impl Parser, impl Parser>>
+    // All nested parsers have the same output type
+})
+```
+
+### Dynamic parsing 2
+
+There is another less flexible but simpler way to achieve dynamic parsing: `choice::choice()` plus `combinator::attempt()`
+
+```rust
+choice::choice( (
+    combinator::attempt(char::char('{')).with( parse_key_value_pairs() ),
+    combinator::attempt(char::char('[')).with( parse_list() ),
+) )
+// The error will look like this:
+//   Unexpected `<`
+//   Expected `{` or `[`
+```
+
+`choice()` takes a tuple of parsers and tries them one by one. It stops at the first non-failing parser. It is also intelligent about the error messages and fails if all choices failed.
+
+It is important that the sub parsers do not consume any input on failing. Therefore it is necessary to wrap them in `attempt()`.
+
+`Parser.or()` has the same purpose, but it's not as performant as `choice()`. See the documentation of `or()` for examples.
+
+### Repeating elements
+
+Often, you have repeating elements, for example a list of numbers.
+
+First, you need a parser for a single element of that list: `let hexbyte = ( hexdigit(), hexdigit() );`
+
+Then you can use one of the following combinators to collect multiple occurrences of that element:
+ - `repeat::count(4, hexbyte);` - 0 to 4 hexadecimal bytes
+ - `repeat::count_min_max(1, 4, hexbyte)` - 0 to 4 hexadecimal bytes
+ - `repeat::many(hexbyte)` - 0 or more hexadecimal bytes
+ - `repeat::many1(hexbyte)` - 1 or more hexadecimal bytes
+ - `repeat::sep_by(hexbyte, ',')`  - 0 or more hexadecimal bytes, separated by `,`
+ - `repeat::sep_by1(hexbyte, ',')`  - 1 or more hexadecimal bytes, separated by `,`
+ - `repeat::sep_end_by(hexbyte, ',')`  - 0 or more hexadecimal bytes, all followed by `,`
+ - `repeat::sep_end_by1(hexbyte, ',')`  - 1 or more hexadecimal bytes, all followed by `,`
+
+The parser output of each element will be collected into a type that implements `std::iter::Extend<TheNestedParser::Output>` and `std::default::Default`. You can use `Vec`, `HashMap` or `HashSet` for this purpose or even write your own collection. You must always give a type hint, so the combinator knows which collection to use. The best way to do this is to call `.map(|m : Vec<_>| m)` on the collecting combinator.
+
+(This is the reason why `many1(letter()).map(|s : String| s)` works, but may not be the most performant solution, at least to copy slices directly from the input.)
+
+The following example counts the tools in the inventory list.
+
+```rust
+# use std::collections::HashMap;
+# use combine::parser::range::{range, take_while1};
+# use combine::parser::repeat::{sep_by};
+# use combine::parser::Parser;
+# 
+#[derive(Default, Debug)]
+struct Tools<'a> (HashMap<&'a str, u32>);
+
+impl<'a> std::iter::Extend<&'a str> for Tools<'a> {
+    fn extend<T : IntoIterator<Item = &'a str>> (&mut self, iter : T) {
+        for tool in iter.into_iter() {
+            let counter = self.0.entry(tool).or_insert(0);
+            *counter += 1;
+        }
+    }
+}
+
+let input = "Hammer, Saw, Drill, Hammer";
+
+let tool = take_while1(|c : char| c.is_alphabetic());
+let mut tools = sep_by(tool, range(", ")).map(|m: Tools| m);
+
+let output = tools.easy_parse(input).unwrap().0;
+// Tools({"Saw": 1, "Hammer": 2, "Drill": 1})
+
+```
+
+
+### Miscellaneous
+
+ - `parser1.and(parser2)` is a shortcut for `(parser1, parser2)`
+ - `choice::optional()` can be helpful.
+ - `repeat::escaped()` helps parsing escaped strings.
+
+ - doc output type
+## Going forward
+
+I recommend to take a look at all the parses and combinators from the `parser` module. This tutorial only mentioned the most important ones, but the more you know the parser toolbox, the better your parsers become.
+
+Take a look at the `examples` folder to see the concepts in action.
+
+
+## Other input types
+
+### Parsing `&[u8]`
+
+Use the parsers from `parser::byte` instead of the parsers from `parser::char`.
+
+`parser::byte::num` helps parsing binary numbers with the correct endianess.
+
+### Parsing `&[T]`
+
+Use the parsers from `parser::item` instead of the parsers from `parser::char`.
+
+### Parsing from Iterators or `std::io::Read`
+
+See the chapter "Input Machinery" for more information on the setup.
+
+The main difference in relation to the slice based input types is that the input is not `RangeStream`, but only a `Stream`. You need to adapt the `where` clause in all your parsers function definitions.
+
+```rust
+# use combine::parser::*;
+# use combine::parser::Parser;
+# use combine::stream::{Stream};
+# use combine::error::ParseError;
+# 
+fn tools<'a, I>() -> impl Parser<Input = I, Output = Vec<Vec<u8>>>
+where I: Stream<Item = u8>,
+      I::Error: ParseError<I::Item, I::Range, I::Position>,
+{
+    let tool = repeat::many(byte::letter()).map(|m : Vec<u8>| m);
+    repeat::sep_by(tool, (byte::byte(b','), byte::byte(b' ')))
+}
+```
+
+Without a `RangeStream`, the `range` module is not usable. You can't return slice references to your input neither. (This makes `many(letter())` idiomatic again.)
