@@ -48,3 +48,13 @@ It may also support one or more of these extra functionalities
 `combine` tries to be as generic as possible in these things which results in quite a few trait bounds all over the place.
 
 The linked chapters describe the `combine` way of these things and why they are the way they are. This helps a lot understanding error messages and dealing with sticks and stones.
+
+## Alternatives
+
+For reference, here are some alternatives in the rust ecosystem:
+
+ - [nom](https://crates.io/crates/nom)
+ - [pest](https://crates.io/crates/pest)
+ - [lalrpop](https://crates.io/crates/lalrpop)
+
+All parser libraries come with their own trade offs, so choose wisely :smile: .
