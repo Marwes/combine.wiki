@@ -182,74 +182,49 @@ What is the difference between these functions and when to use them?
  - `flat_map()` is very similar to `and_then()`, but they differ in the error type the closure must return. Use `flat_map()` if you want to parse some output in more detail with another parser. (see its documentation)
      + `and_then()` takes an `error::StreamError` where as `flat_map()` takes an `error::ParseError`.
      + `and_then()` will add position information to the error automatically, for `flat_map()` you have to take care of that yourself. You may need to transform the position information.
-     + `and_then()` will handle partial parsing efficiently, `flat_map()` will not. (?)
-     + Conclusion: You probably want `and_then()`
-
-There are two more very helpful functions:
-
- - `parser1.skip(parser2)` executes both parsers, but ignores the output of `parser2`
-     + Equivalent to `((parser1, parser2)).map(|(a, b)| a)`
- - `parser1.with(parser2)` executes both parsers, but ignores the output of `parser1`
-     + Equivalent to `((parser1, parser2)).map(|(a, b)| b)`
-
-This is for example handy to ignore whitespace in human readable formats: `identifier().skip(spaces())`.
 
 [`Parser`]:https://docs.rs/combine/*/combine/trait.Parser.html
 [`from_str`]:https://docs.rs/combine/*/combine/fn.from_str.html
 
-### Dynamic parsing 1
+### Dynamic parsing
 
-You often need to choose a child parser depending on some condition. For example in JSON, you want to parse a list of objects after a `[` and a list of key/object pairs after a `{`. Or you want to parse an escaped string after a `"` and a number when you encounter a digit. One way to archive this are the functions `then()` and `then_partial()` which are also defined on the `Parser` trait.
-
-```rust
-    fn then(self, f: impl FnMut(O) -> impl Parser) -> impl Parser {}
-    fn then_partial(self, f: FnMut(&mut O) -> impl Parser) -> impl Parser {}
-```
-
-`then()` take the parsers output by move, `then_partial()` by reference. `then_partial()` can be more performant when doing partial parsing, because the output value of the previous parser can be persisted and does not need to be created again.
-
-The closure given to `then()` can return different parsers depending on the output of the previous parser. The returned parser is executed next.
-
-Because of rust requirements, all code paths in the closure must return the same `impl Parser` type. This can be achieved by wrapping different parsers in an `enum Either{ Left(p1), Right(p2) }` kind of type. All parsers have two convenience functions `left()` and `right()` that do this wrapping. You can apply this recursive, but then you need to use the fully qualified function call syntax. This is how it looks in action:
-
-```rust
-item::any().then(|c| {
-    if c == '{' {
-        parse_key_value_pairs().left()
-    } else if c == '[' {
-        // .right().right() does not work because the second .right() would be called on the Either type from the `either` crate.
-        Parser::right(parse_list().right())
-    } else {
-        Parser::right(error::unexpected_any(c).expected("`{` or `[`").left())
-        // The error will look like this: 
-        //   Unexpected `<`
-        //   Expected `{` or `[`
-        // Unfortunately the position of the error is one off
-    }
-    // the return type is Either<impl Parser, Either<impl Parser, impl Parser>>
-    // All nested parsers have the same output type
-})
-```
-
-### Dynamic parsing 2
-
-There is another less flexible but simpler way to achieve dynamic parsing: `choice::choice()` plus `combinator::attempt()`
+You often need to choose a child parser depending on some condition. For example in JSON, you want to parse a list of objects after a `[` and a list of key/object pairs after a `{`. Or you want to parse an escaped string after a `"` and a number when you encounter a digit. This is most easily done with [`choice::choice`][] which takes a tuple of parsers and tries to parse each of them in turn, returning the output of the first successful one.
 
 ```rust
 choice::choice( (
-    combinator::attempt(char::char('{')).with( parse_key_value_pairs() ),
-    combinator::attempt(char::char('[')).with( parse_list() ),
+    char::char('{').with( parse_key_value_pairs() ),
+    char::char('[').with( parse_list() ),
 ) )
 // The error will look like this:
 //   Unexpected `<`
 //   Expected `{` or `[`
 ```
 
-`choice()` takes a tuple of parsers and tries them one by one. It stops at the first non-failing parser. It is also intelligent about the error messages and fails if all choices failed.
+Note that `choice` only attempts the next parser if the previous parser failed to parse the very first token that was fed to it.
 
-It is important that the sub parsers do not consume any input on failing. Therefore it is necessary to wrap them in `attempt()`.
+```rust
+choice::choice( (
+    char::string("abc"),
+    char::string("a12")
+) )
+// If we feed this parser with "a12" it will not succeed as the first parser only failed after already having found a 'a' successfully
+```
 
-`Parser.or()` has the same purpose, but it's not as performant as `choice()`. See the documentation of `or()` for examples.
+To fix this we need to use [`combinator::attempt`][] which makes the wrapped parser act as if it always failed on the first token. (Not that this can be slower and provide worse error messages so avoid using `attempt` unless it is necessary).
+
+```rust
+choice::choice( (
+    combinator::attempt(char::string("abc")),
+    combinator::attempt(char::string("a12"))
+) )
+// OK: Parsed "a12"
+```
+
+[`Parser::or`][] works the same as `choice` and can be useful when there are only two alternatives.
+
+[`choice::choice`]:https://docs.rs/combine/*/combine/parser/choice/fn.choice.html
+[`combinator::attempt`]:https://docs.rs/combine/*/combine/parser/combinator/fn.attempt.html
+[`Parser::or`]:https://docs.rs/combine/*/combine/trait.Parser.html#method.or
 
 ### Repeating elements
 
@@ -259,7 +234,7 @@ First, you need a parser for a single element of that list: `let hexbyte = ( hex
 
 Then you can use one of the following combinators to collect multiple occurrences of that element:
  - `repeat::count(4, hexbyte);` - 0 to 4 hexadecimal bytes
- - `repeat::count_min_max(1, 4, hexbyte)` - 0 to 4 hexadecimal bytes
+ - `repeat::count_min_max(1, 4, hexbyte)` - 1 to 4 hexadecimal bytes
  - `repeat::many(hexbyte)` - 0 or more hexadecimal bytes
  - `repeat::many1(hexbyte)` - 1 or more hexadecimal bytes
  - `repeat::sep_by(hexbyte, ',')`  - 0 or more hexadecimal bytes, separated by `,`
@@ -268,8 +243,6 @@ Then you can use one of the following combinators to collect multiple occurrence
  - `repeat::sep_end_by1(hexbyte, ',')`  - 1 or more hexadecimal bytes, all followed by `,`
 
 The parser output of each element will be collected into a type that implements `std::iter::Extend<TheNestedParser::Output>` and `std::default::Default`. You can use `Vec`, `HashMap` or `HashSet` for this purpose or even write your own collection. You must always give a type hint, so the combinator knows which collection to use. The best way to do this is to call `.map(|m : Vec<_>| m)` on the collecting combinator.
-
-(This is the reason why `many1(letter()).map(|s : String| s)` works, but may not be the most performant solution, at least to copy slices directly from the input.)
 
 The following example counts the tools in the inventory list.
 
@@ -305,23 +278,27 @@ let output = tools.easy_parse(input).unwrap().0;
 
 The output type of all combinators is stated in the documentation, albeit a little hidden.
 
-First, go to the documentation of the combinator [`combine::parser::repeat::many`](https://docs.rs/combine/3.6.6/combine/parser/repeat/fn.many.html). Click on the return type, here [`combine::parser::repeat::Many`](https://docs.rs/combine/3.6.6/combine/parser/repeat/struct.Many.html). Expand the `impl<..> Parser for X` section. Then you find the exact type next to `type Output`.
+First, go to the documentation of the combinator [`repeat::many`][]. Click on the return type, here [`combine::parser::repeat::Many`](https://docs.rs/combine/*/combine/parser/repeat/struct.Many.html). Expand the `impl<..> Parser for X` section. Then you find the exact type next to `type Output`.
 
-In case of `many`, this type is `F`, meaning that you can choose any type (via a type hint via `.map()`) as long as `F: Extend<P::Output> + Default`.
+In case of `many`, this type is `F`, meaning that you can choose any type (via a type hint via `.map()`) as long as it implements `Extend<P::Output> + Default`.
 
 Another example: `range::recognize` has the output `type Output = <P::Input as StreamOnce>::Range`. Your `Range` type is probably `&str` or `&[u8]`, but you can look up your exact range type in the two tables in the [input machinery](Input-Machinery) documentation.
 
 ### Miscellaneous
 
- - `parser1.and(parser2)` is a shortcut for `(parser1, parser2)`
- - `choice::optional()` can be helpful.
- - `repeat::escaped()` helps parsing escaped strings.
+ - [`parser1.and(parser2)`][] is a shortcut for `(parser1, parser2)`
+ - [`choice::optional`][] can be helpful.
+ - [`repeat::escaped`][] helps parsing escaped strings.
+
+[`parser1.and(parser2)`]::https://docs.rs/combine/*/combine/trait.Parser.html#method.and
+[`choice::optional`]:https://docs.rs/combine/*/combine/parser/choice/fn.optional.html
+[`repeat::escaped`]:https://docs.rs/combine/*/combine/parser/repeat/fn.escaped.html
 
 ## Going forward
 
-I recommend to take a look at all the parses and combinators from the `parser` module. This tutorial only mentioned the most important ones, but the more you know the parser toolbox, the better your parsers become.
+I recommend to take some to browse through the parsers and combinators from the `parser` module. This tutorial only mentioned the most important ones, but the more you know the parser toolbox, the better your parsers become.
 
-Take a look at the `examples` folder to see the concepts in action.
+Also, take a look at the `examples` folder to see the concepts in action.
 
 
 ## Other input types
@@ -357,4 +334,4 @@ where I: Stream<Item = u8>,
 }
 ```
 
-Without a `RangeStream`, the `range` module is not usable. You can't return slice references to your input neither. (This makes `many(letter())` idiomatic again.)
+Without a `RangeStream`, the `range` module is not usable. You can't return slice references to your input either. (This makes `many(letter())` idiomatic again.)
