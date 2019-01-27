@@ -1,12 +1,12 @@
 
 ## Code Structure
 
-For this quickstart tutorial, I assume that your input is `&str` and that you want extended error information. `combine` is much more flexible regarding its data source and error handling. See the chapter "Inner Machinery" for all the options.
+`combine` is very flexible in regards to its data source and error handling but for the sake of keeping this tutorial simple I will assume that your input is `&str` and that you want extended error information. If you need another input source or want to customize the errors used, see the chapter "Inner Machinery" for all the options.
 
 Let's start by structuring your parsing code correctly from the beginning.
-The 'Hello combine' example works, but only because we do not use any of our parsers twice. It is idiomatic to put the main parser into it's own function and to add a wrapper function `decode()` for organizational stuff like transforming the error type. That has the additional benefit of easier testability.
+The 'Hello combine' example works, but only because it only uses the each parser once. To make it re-usable and testable we package it into a function. We also add the `decode()` function to make handle some organizational stuff like transforming the error type.
 
-This code does the same parsing as 'Hello combine' example in listing A-1 from the first chapter. Errors are returned as String, although you should convert them to your own error type instead. The only real difference is, that I wrapped the input in State::new(). Through some magic, this adds line and column information to the parser errors.
+The code otherwise does the same parsing as 'Hello combine' example in listing A-1 from the first chapter. Errors are returned as String here, in your own code you would likely have your own error type instead. The only real difference is, that I wrapped the input with a [`State`][https://docs.rs/combine/*/combine/stream/state/struct.State.html] which adds line and column information to the parser errors.
 
 ```rust
 # use combine::parser::range::{range, take_while1};
@@ -39,15 +39,17 @@ let output = decode(input).unwrap();
 
 Any parser that we want to use more than once must be defined in the form `fn xyz() -> impl Parser`, like `tools` in the above example. To use such a parser, you must call the function instead of using it like a variable: `tools()` in listing 1-2 vs `tools` in listing 1-1.
 
-Whenever you create new `fn` parsers, just copy the whole `fn` header from this example, including the `where` clause. Change the function name and adapt the `Output` type. The `I::Error` line is noisy, but unfortunately necessary due to rust-lang/rust#24159. If that is too noisy for you, see chapter TODO.
+Whenever you create new `fn` parsers, just copy the whole `fn` header from this example, including the `where` clause. Change the function name and adapt the `Output` type. The `I::Error` line is noisy, but unfortunately necessary due to [rust-lang/rust#24159][]. If that is too noisy for you, see chapter TODO.
+
+[rust-lang/rust#24159]:https://github.com/rust-lang/rust/issues/24159
 
 ## Parsing
 
-Parsing starts at the beginning of the input. The parser then goes forward character by character, after every step deciding what to do next. It can go back a few steps and try something else if it hit a dead end in its logic. It can decide its decoding path on data it has seen previously.
+Parsing starts at the beginning of the input. The parser then goes forward character by character, deciding what to do next on every step. It can go back a few steps and try something else if it hit a dead end in its logic. It can decide its decoding path on data it has seen previously.
 
 Each parser returns some output value which is assembled from the processed characters and/or the output of nested parsers. A parser can alternatively return an error condition if the input did not match its expectations.
 
-For all primitive parsers like `digit()` applies: If a parser read and processed some bytes from the input stream, the bytes are consumed and subsequent parsers start where the previous one finished. There are special combinators which brake this rule.
+For all primitive parsers like `digit()` applies: If a parser read and processed some bytes from the input stream, the bytes are consumed and subsequent parsers start where the previous one finished (however there are some special combinators which break this rule).
 
 ## Understanding the Output type
 
@@ -57,18 +59,18 @@ At the end, there is only a single output type/value. This type/value must conta
 
 During the parsing process, new outputs arise, some outputs are `map()`ped to different types, some are merged and some are dropped. Fortunately, there is an expressive toolset to manage this.
 
-Let's first look at a parser that has no nested parsers: `parser::char::digit()`. This parser has the output type `char` and consumes one character of the input stream. The output value will be the consumed character. It errors if the consumed character is no digit (0-9).
+Let's first look at a parser that has no nested parsers: `parser::char::digit`. This parser has the output type `char` and consumes one character of the input stream. The output value will be the consumed character. It errors if the consumed character is no digit (0-9).
 
-The most basic combination of parsers is chaining. This can be done by putting them in a tuples. The output of that tuple parser is also a tuple.
+The most basic combination of parsers is sequencing and the simplest way this can be done by putting them in a tuples. The output of that tuple parser is also a tuple.
 
 ```rust
 let two_digits = (digit(), digit()); // Output = (char, char)
 ```
 
-Only chaining parsers would make the output type very complicated very soon. Fortunately, we have several options:
+Only chaining parsers using tuples would make the output type very complicated very soon as the output would be an equally large tuple. Fortunately, we have several options to remedy this:
  - Drop (unneeded) parts of the output type by mapping or processing it:
     `let first_digit = (digit(), digit()).map(|(digit1, _digit2)| digit1);`
-    Note: There are often more expressive helpers like `skip` or `with`:
+    Note: There are often more expressive helpers like [`skip`][] or [`with`][]:
     `let first_digit = digit().skip(digit());`
  - Collect repeating elements into a `Vec` or similar.
  - Ignoring a complicated output type and instead taking a `&str` slice of what has been consumed: `let two_digits_str = recognize( (digit(), digit()) );`
@@ -76,7 +78,11 @@ Only chaining parsers would make the output type very complicated very soon. For
 
 But there is no fits-all strategy, it all depends on your parsing problem.
 
-## Understand your parsing problem
+[`parser::char::digit`]:https://docs.rs/combine/*/combine/parser/char/fn.digit.html
+[`with`]:https://docs.rs/combine/*/combine/trait.Parser.html#method.with
+[`skip`]:https://docs.rs/combine/*/combine/trait.Parser.html#method.skip
+
+## Understanding your parsing problem
 
 Research your parsing problem. Make sure you really understand what you want to parse. If, for example you want to parse a JPEG header:
  - Is there an official specification?
@@ -94,23 +100,36 @@ That was a lot of information, but you have not yet any clue on how to write par
 
 All parsers and combinators live in the `parser` module, even if some of them are reexported to the main module. In the following chapters, we assume `use combine::parser::*;`
 
+(Most examples use the [`char`][] module, if you are parsing bytes and not strings there is often an equivalent function in the [`byte`][] module.)
+
+[`char`]:https://docs.rs/combine/*/combine/parser/char/index.html
+[`byte`]:https://docs.rs/combine/*/combine/parser/byte/index.html
+
 ### Parse constant characters/slices
 
 Often, a format contains some constant parts. You need to check for their existence, but they don't matter for the parsers output.
 
-Use `char::char('x')` for characters and `range::range("abcde")` for slices. The output type of these parsers is `char` and `&str` respectively. You learn how to ignore output in a few sections.
+Use [`char::char('x')`][char::char] for characters and [`char::string("abcde")`][char::string] (or [`range::range("abcde")`][range::range] if zero-copy) for slices. The output type of these parsers is `char` and `&str` respectively.
+
+[char::char]:https://docs.rs/combine/*/combine/parser/char/fn.char.html
+[char::string]:https://docs.rs/combine/*/combine/parser/char/fn.string.html
+[range::range]:https://docs.rs/combine/*/combine/parser/range/fn.range.html
 
 ### Parse character classes, for example whitespace
 
-Human readable formats like JSON ignore whitespace (spaces, tabs, newlines). `char::space()` parses all whitespace characters according to the unicode White_Space category. Look into the `parser::char` module for more predefined character classes.
+Human readable formats like JSON ignore whitespace (spaces, tabs, newlines). [`char::space`][] parses all whitespace characters according to the unicode White_Space category. Look into the `parser::char` module for more predefined character classes.
 
-Use `item::satisfy` to define your own character classes. For example `item::satisfy(|c| c != '\n')` parses everything except a newline.
+Use [`item::satisfy`][] to define your own character classes. For example `item::satisfy(|c| c != '\n')` parses everything except a newline. (You may not that this is in the [`item`][] module which means it works regardless of the input type).
 
 The output of each of these parsers is the `char` they have matched.
 
+[`char::space`]:https://docs.rs/combine/*/combine/parser/char/fn.space.html
+[`item::satisfy`]:https://docs.rs/combine/*/combine/parser/item/fn.satisfy.html
+[`item`]:https://docs.rs/combine/*/combine/parser/item/index.html
+
 ### Parse consecutive whitespace or words
 
-But all those parsers just match a single letter. Sometimes we want to parse words or consecutive whitespace. This can be done by using the parser combinators from `parser::repeat`.
+All the above parsers match just a single letter. Sometimes we want to parse words or consecutive whitespace. This can be done by using the parser combinators from [`repeat`][].
 
 If you want to ignore the matched characters, you can use `repeat::skip_*` functions:
  - `skip_many(space())` - 0 or more whitespace characters (same as `char::spaces()`)
@@ -121,20 +140,26 @@ If you want to ignore the matched characters, you can use `repeat::skip_*` funct
 
 The `skip_*` combinators have the output type `()`, but they nonetheless consume from the input stream.
 
-On the other hand, if you want to have the consumed slice as output, things are more complicated. If you spotted `repeat::many()` I must disappoint you. `many` should be used on a higher level, but it is not very performant for characters.
+On the other hand, if you want to have the consumed slice as output, things are more complicated. [`repeat::many`][] works and can easily be used to collect into a `String`, `Vec` or any other type that implements `Extend`. However, for collecting single characters it may not be performant enough.
 
-These are your alternatives, depending on how you can describe the characters to consume.
+Thus there are some additional alternatives, depending on how you can describe the characters to consume.
 
- - `range::recognize(repeat::skip_many1(char::letter()))` - Use this if you want to describe the range of interest as a combination of other parsers. Because the output of the inner parsers doesn't matter, you can use the `skip_*` combinators. `recognize` will then look at what has been consumed by its inner parser(s) and use that range/slice as its output.
+ - `range::recognize(repeat::skip_many1(char::letter()))` - Use this if you want to describe the range of interest as a combination of other parsers. Because the output of the inner parsers doesn't matter, you can use the `skip_*` combinators. [`range::recognize`][] will then look at what has been consumed by its inner parser(s) and use that range/slice as its output.
  - `range::take_while1(|c| c.is_alphabetic())` - Here you can inspect characters using a closure. Similar to `skip_until(item::satisfy(..))` (but inverse logic).
  - `range::take_until_range(">>>")` - Wait for a constant and return everything that has been consumed before that constant occurred.
- - Do not do this: `repeat::many1(char::letter()).map(|m : String| m)` -  `many` and `many1` collect into a collection (e.g. `String` or `Vec`). During processing, these collections may resize a few times. Also, borrowing from the input is not possible. (The `map` is used to give a type hint.)
+
+(These parsers and more like them all exist in the [`range`][] module which contains parsers specialized to zero-copy input such as `[u8]` and `str`, if you have a different input you may need to make do with [`repeat::many`][]
+
+[`repeat`]:https://docs.rs/combine/*/combine/parser/repeat/index.html
+[`repeat::many`]:https://docs.rs/combine/*/combine/parser/repeat/fn.many.html
+[`range::recognize`]:https://docs.rs/combine/*/combine/parser/range/fn.recognize.html
+[`range`]:https://docs.rs/combine/*/combine/parser/range/index.html
 
 ### Transforming the output
 
 At any time, you can manipulate the output value. You can for example drop some parts of it or parse a `&str` made of digits to an `u32`.
 
-The relevant functions are part of the `Parser` trait, so you use the `.` notation: `digit().map(|d| d)`.
+The relevant functions are part of the [`Parser`][] trait, so you use the `.` notation: `digit().map(|d| d)`.
 
 ```rust
     fn map<>(self, f: impl FnMut(O) -> B) -> impl Parser<Output = B> {}
@@ -142,14 +167,14 @@ The relevant functions are part of the `Parser` trait, so you use the `.` notati
     fn flat_map<>(self, f: impl FnMut(O) -> Result<B, P_ERR>) -> impl Parser<Output = B> {}
 ```
 
-The return value of these three functions is a parser again. This is similar to calling `map()` on an `std::iter::Iterator`, which returns an `impl Iterator` again. Like `Iterator`, after combining all the parsers, you have not parsed anything yet, just created an instance of a complex type that is able to lazily parse your input. Iterating starts when calling `next()`, parsing starts when calling `parse*()`.
+The return value of these three functions is a parser again. This is similar to calling `map()` on an `std::iter::Iterator`, which returns an `impl Iterator` again. Like `Iterator`, after combining all the parsers, you have not parsed anything yet, just created an instance of a type that is able to parse your input. Just like iterating starts when calling `next()`, parsing starts when calling `parse*()`.
 
 What is the difference between these functions and when to use them?
  - `map()` allows you to map the output to another type. For example you can convert a `&str` to a `String`, or move some values from tuple form into a custom struct. The closure is not able to return an error.
      + `(a(), b()).map(|(a, b)| MyType { a: a, b: b} )`
      + `recognize(skip_many1(letter())).map(|s| s.to_string())`
  - `and_then()` is the most capable of the three functions. In contrast to `map()`, the closure returns a `Result<>`. Use this if your transformation may fail, for example if you want to parse some digits into a numeric type. 
-     + `recognize(skip_many1(digit())).and_then(|digits : &str| digits.parse::<u32>().map_err(StreamErrorFor::<I>::other) )`
+     + `recognize(skip_many1(digit())).and_then(|digits : &str| digits.parse::<u32>().map_err(StreamErrorFor::<I>::other) )` (This could also be written with [`from_str(recognize(skip_many1(digit())))`][`from_str`])
      + You can use any constructor of the `error::StreamError` trait to create an error. The most helpful constructors are:
          * `StreamErrorFor::<I>::other(some_std_error)`
          * `StreamErrorFor::<I>::message_message(format!("{}", xyz))`
@@ -169,6 +194,8 @@ There are two more very helpful functions:
 
 This is for example handy to ignore whitespace in human readable formats: `identifier().skip(spaces())`.
 
+[`Parser`]:https://docs.rs/combine/*/combine/trait.Parser.html
+[`from_str`]:https://docs.rs/combine/*/combine/fn.from_str.html
 
 ### Dynamic parsing 1
 
