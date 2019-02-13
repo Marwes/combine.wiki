@@ -2,7 +2,11 @@ This is all about the data to parse and how to feed it into the parser.
 
 For many use cases the full input data is available as `&str` or `&[u8]`. This is like the best food for any parser implementation because the parser can happily jump back to previous positions in the input data and can efficiently match constant subslices with `memcmp` because the input data is laid out in contiguous memory.
 
-`combine` wants to support more constrained environments: Imagine you collect your never ending input into a fixed size ring buffer. Suddenly the parser cannot use `memcmp` anymore because a ring buffers memory is not contiguous. Or imagine a serial peripheral in a microcontroller which delivers its input byte by byte without any type of buffering.
+In addition to parsing slices `combine` also wants to support more constrained environments:
+
+* The input could be stored in a fixed size ring buffer. Then the parser cannot use `memcmp` anymore because a ring buffers memory is not contiguous.
+* The input could come from a `Read` instance which only delivers its input byte by byte without any type of buffering (say a serial peripheral in a microcontroller).
+* The input could be in the form of an `Iterator` of tokens from an earlier lexical pass.
 
 `combine` is also liberal in the type of the input data. It does not have to be a `char` or `u8`. Any type is allowed, as long as it is `Clone` and `PartialEq`.
 
@@ -26,7 +30,9 @@ To classify the abilities of the data source and to allow for more efficient par
 
 Every data source need to implement the base trait `StreamOnce`. Depending on the capabilities of the data source, it may also implement the traits listed right of `StreamOnce`. The traits are ordered; traits to the right require more and more. `Stream` and `RangeStream` are abbreviations and are automatically implemented for data sources that implement all the traits enclosed by the braces `\__/`.
 
-`StreamOnce` provides a method to gather one input element at a time. An input element is `char`, `u8` or any self defined type that implements `Clone` and `PartialEq`. The data source does not need to provide slices of multiple elements, nor jumping back to previous positions in the stream. `StreamOnce` is also the trait that contains the most important associated types for a data source. (The `Range` and `Position` associated types are only meaningful if the data source implements `Positioned` / `RangeStreamOnce`. But because these types depend on the input element type, they are all defined together. If a data source does not implement `RangeStreamOnce`, it simply sets it's `Range` type to its element type.)
+## The basic stream
+
+`StreamOnce` provides a method to gather one input element at a time. An input element is `char`, `u8` or any self defined type that implements `Clone` and `PartialEq` as is defined by the `Item` associated type. The data source does not need to provide slices of multiple elements, nor jumping back to previous positions in the stream. `StreamOnce` is also the trait that contains the most important associated types for a data source. (The `Range` and `Position` associated types are only meaningful if the data source implements `Positioned` / `RangeStreamOnce`. But because these types depend on the input `Item` type, they are all defined together. If a data source does not implement `RangeStreamOnce`, it simply sets it's `Range` type to its `Item` type.)
 
 For reference, here is the `StreamOnce` definition:
 
@@ -41,7 +47,7 @@ pub trait StreamOnce {
 }
 ```
 
-Next up the hierarchy is `Positioned`. The stream position is mostly opaque to the parser. It is not used to return to some previous position in the input data or to calculate lengths/distances. The parser only ever uses it to order two positions (`StreamOnce::Position : Ord`). Because `Position` has so few constraints, `combine` uses it to track line and column numbers for `&str` input on the fly. Of course this extra work is Opt-In.
+Next up the hierarchy is `Positioned`. The stream position is mostly opaque to the parser. It is not used to return to some previous position in the input data or to calculate lengths/distances. The parser only ever uses it check which of two positions is further ahead in a stream (`StreamOnce::Position : Ord`). Because `Position` has so few constraints, `combine` uses it to track line and column numbers for `&str` input on the fly. Of course this extra work is Opt-In.
 
 ```rust
 pub trait Positioned: StreamOnce {
@@ -51,9 +57,9 @@ pub trait Positioned: StreamOnce {
 
 Next up is `Resetable`. With a `Resetable` data source, the parser can return to a previously seen position within the stream / look into the future. In context of `Resetable` such a position is called a checkpoint. This is used for combinators like `attempt()` or `choice()`.
 
-Note that the parser doesn't clone the stream, it can only reset the stream to some position it has previously seen. () This trait requires that the data source does some kind of buffering. It does not require the data source to use contiguous memory.
+Note that the parser doesn't clone the stream, it can only reset the stream to some position it has previously seen. This trait requires that the data source does some kind of buffering but does not require the data source to use contiguous memory.
 
-(TODO: How to handle error, if the past is already deleted?).
+(`Resetable` may change in the next version of combine to handle errors if the past is already deleted: https://github.com/Marwes/combine/issues/231).
 
 ```rust
 pub trait Resetable {
@@ -63,9 +69,13 @@ pub trait Resetable {
 }
 ```
 
+These first three trait combined becomes a `Stream` which is the constraint that most of `combine`'s parsers need. Often though we want to use zero-copy parsing which is where the remaining traits come in. 
+
+## Zero-copy streams
+
 With a `RangeStreamOnce` data source, the parser becomes able to do zero copy parsing. The `StreamOnce::Range` type typically is a reference type as well as `Clone + PartialEq` and therefore allows for zero copy comparisions. It is possible to implement a `Range` type for non contiguous memory, but typically this type takes advantage of the continuity of the underlying memory.
 
-`RangeStreamOnce` extends the `Resetable` mechanism by allowing to calculate a distance between checkpoints. The two `usize`s below refer to number of elements. In the case of `&str`, this refers to the number of unicode codepoints, not to the number of bytes.
+`RangeStreamOnce` extends the `Resetable` mechanism by allowing to calculate a distance between checkpoints. The two `usize`s below refer to number of elements. In the case of `&str`, this refers to the number of bytes, not the number of unicode codepoints.
 
 ```rust
 pub trait RangeStreamOnce: StreamOnce + Resetable {
@@ -119,7 +129,6 @@ pub struct ReadStream<R> { ... } // R : Read
 `combine` also provides some wrappers which add functionality to less capable stream types or alter their behaviour.
 
  - `PartialStream`: Wrapping the data source in this type changes the parser behaviour: If the parser hits the end of the input stream and has not found any error yet, it will gracefully ask for more data instead of erroring.
-   - As you can see below, not all wrappers propagate the `is_partial()` return value from its wrapped type. That's why you should apply this wrapper last if you chain multiple wrappers.
  - `State`: Wrapping in `State` changes the `Position` type. You can either choose your own `Positioner` by wrapping with `State::with_positioner(s, x)` or using the default positioner by wrapping with `State::new(s)`. You find the used default positioner in the last row in the two tables above and below. 
    - Because position tracking is stateful, the corresponding state (the struct that implements `Positioner`) must be included when creating checkpoints. The `State` wrapper is reused as `Checkpoint` type, but that is only an implementation detail.
    - Note that there are two kinds of default positioners at play here. First, the default positioner of a plain `&str`, ... which is `PointerOffset` (or `usize` for `ReadStream` or `()` for `IteratorStream`). Second the positioner that is applied when using `State::new(s)` which is `SourcePosition` or `IndexPositioner`.
@@ -148,7 +157,7 @@ pub struct easy::Stream<S>(pub S);
 |   ↳ type Range          |  S::Range                |  S::Range                        |  S::Range                |  S::Range                |
 |   ↳ type Position       |  S::Position             |  X::Positon                      |  S::Position             |  S::Position             |
 |   ↳ type Error          |  S::Error                |  S::Error                        |  S::Error                |  easy::ParseError<S>     |
-|   ↳ fn is_partial       |  return *true*           |  return false                    |  return false            |  S::is_partial           |
+|   ↳ fn is_partial       |  return *true*           |  return S::is_partial            |  return S::is_partial    |  return S::is_partial    |
 | trait Positioned        | x if S : Positioned      | x if S : Positioned              | x                        | x if S : Positioned      |
 | trait Resetable         | x if S : Resetable       | x if S : Resetable               | x even if S : !Resetable | x if S : Resetable       |
 |   ↳ type Checkpoint     |  S::Checkpoint           |  State<I::Checkp.., X::Checkp..> |  usize                   |  S::Checkpoint           |
@@ -161,24 +170,23 @@ pub struct easy::Stream<S>(pub S);
 
 First you need to answer a few questions about your data source `s`.
 
- - Is your DataSouce neither a slice nor an `Iterator` nor a `Read`?
+ - Is your data source neither a slice nor an `Iterator` nor a `Read`?
     - You could implement `StreamOnce` and siblings, but I recommend implementing `Iterator` or `Read` instead and use the wrappers:
+    - `let s = IteratorStream::new(i);` if your source `i` is an `Iterator + Clone`.
     - `let s = BufferedStream::new(IteratorStream::new(i), 100);` if your source `i` is an `Iterator`.
-    - `let s = BufferedStream::new(ReadStream::new(r), 100);` if your source `r` is an `io::Read`.
-      - Todo: Why does the `ReadStream` rust doc also wrap with `State`?
+    - `let s = BufferedStream::new(State::new(ReadStream::new(r)), 100);` if your source `r` is an `io::Read`.
 
  - Do you want nice human readable errors? (and you have `std` available)
     - `let s = easy::Stream(s);` if ` s : &str` or `s : &[T]`.
-      - Also use `map(|e| e.translate_position(s))` on all parser errors
+      - Also use `map_err(|e| e.translate_position(s))` on all parser errors
     - `let s = easy::Stream(State::new(s));` if `s : &str` and if you are interested in line/column information.
     - `let s = BufferedStream::new(easy::Stream(State::new(IteratorStream::new(i))), 100);` if `i : Iterator`
     - `let s = BufferedStream::new(easy::Stream(State::new(ReadStream::new(r))), 100);` if `r : Read`
-      - Todo: Why does the `ReadStream` rust doc also wrap with `State`? Because `easy::Stream` is inside of `BufferedStream`. But why is that so important?
 
  - Is your data source `s : &[T]` a slice but cloning `T` is too much overhead?
     - Use `SliceStream(s)` instead of `s` (and combine like `easy::Stream(SliceStream(s))`)
 
  - Is your data arriving in parts?
     - Does waiting for more data and retrying the parsing from the beginning is too much overhead? (> 1kb object size, more than 100 objects per second)
-       - Use `PartialStream(s)`. `PartialStream` should be the outermost wrapper. The tradeoff is that the parser output must be 'static. See section TODO for more details.
+       - Use `PartialStream(s)`. The tradeoff is that the parser output can't borrow from the input as we generally must assume the input to be shortlived.
 
