@@ -1,7 +1,6 @@
-
 ## Overview
 
-The default error handling is very simple. Let's look at
+`combine`'s default error handling is very simple. Let's look at
 a simple example that does not use the `easy` module.
 
 ```rust
@@ -13,10 +12,10 @@ assert_eq!(Err(StringStreamError::UnexpectedParse),
            char('s').parse("e"));
 ```
 
-The parser expects an 's' literal, but the input is "e", so the parser returns an error. The exact error is `StringStreamError::UnexpectedParse` and only says that we got a parser error somewhere for an unspecified reason. If we are parsing for example a config file with a syntax error, this information wouldn't help us at all fixing the config file.
+The parser expects an 's' literal, but the input is "e", so the parser returns an error. The exact error is `StringStreamError::UnexpectedParse` which only tells us that we got a parser error somewhere for an unspecified reason. If we are parsing for example a config file with a syntax error, this information wouldn't help us at all fixing the config file.
 
-`combine` uses this simple error strategy to support `no_std` environments, but its error handling is extensible.
- You can very easily opt in into more precise error messages by using the `easy` machinery.
+`combine` uses this simple error strategy to support `no_std` environments, but since this is unlikely to be enough for many use-cases its error handling is extensible.
+ The easiest way opt in into more precise error messages by using the aptly named `easy` machinery.
 
 ```rust
 # use combine::parser::char::char;
@@ -33,9 +32,15 @@ Expected `s`
 ", formatted_err);
 ```
 
-The input data is wrapped in `State` to make the position information line and column based. Otherwise the position would simply point to some memory address ("Parse error at 0x55e618410520"), which would not be reproducible within tests.
+By using `easy_parse` instead of `parse` we tell `combine` to use the [`easy::Errors`][] as the error type which gives us much more detailed information about where the parsing went wrong.
 
-For `&[T]` input, or if line and column indication don't make sense for your application, you can use `transform_position()` instead of the `State` wrapper to map the memory address based position to an offset. By the way: `.parse(easy::Stream(input))` is equivalent to .easy_parse(input).
+The input data is also wrapped in [`State`][] which further enhances the error by making the position information line and column based. Otherwise the position would simply point to some memory address ("Parse error at 0x55e618410520"), which would not be reproducible within tests.
+
+For `&[T]` input, or if line and column indication don't make sense for your application, you can use [`translate_position`][] instead of the `State` wrapper to map the memory address based position to an offset. By the way: `.parse(easy::Stream(input))` is equivalent to .easy_parse(input).
+
+[`State`]:https://docs.rs/combine/*/combine/stream/state/struct.State.html
+[`easy::Errors`]:https://docs.rs/combine/*/combine/easy/struct.Errors.html
+[`translate_position`]:https://docs.rs/combine/*/combine/stream/struct.PointerOffset.html#method.translate_position
 
 ```rust
 # use combine::parser::char::char;
@@ -54,7 +59,7 @@ Expected `s`
 ", formatted_err );
 ```
 
-`translate_position()` requires a reference to the input slice. If you don't have that because your data source is `Iterator` based, you can get the same effect by wrapping the input with `State::with_positioner(input, IndexPositioner)`. 
+[`translate_position`][] requires a reference to original input slice. If you don't have that because your data source is `Iterator` based, you can get the same effect by wrapping the input with `State::with_positioner(input, IndexPositioner)`. 
 
 ## The error traits
 
