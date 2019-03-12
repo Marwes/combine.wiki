@@ -6,7 +6,7 @@
 Let's start by structuring your parsing code correctly from the beginning.
 The 'Hello combine' example works, but only because it only uses the each parser once. To make it re-usable and testable we package it into a function. We also add the `decode()` function to make handle some organizational stuff like transforming the error type.
 
-The code otherwise does the same parsing as 'Hello combine' example in listing A-1 from the first chapter. Errors are returned as String here, in your own code you would likely have your own error type instead. The only real difference is, that I wrapped the input with a [`State`][https://docs.rs/combine/*/combine/stream/state/struct.State.html] which adds line and column information to the parser errors.
+The code otherwise does the same parsing as 'Hello combine' example in listing A-1 from the first chapter. Errors are returned as String here, in your own code you would likely have your own error type instead. The only real difference is, that I wrapped the input with a [`State`](https://docs.rs/combine/*/combine/stream/state/struct.State.html) which adds line and column information to the parser errors.
 
 ```rust
 # use combine::parser::range::{range, take_while1};
