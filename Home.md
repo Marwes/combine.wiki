@@ -17,7 +17,7 @@ let input = "Hammer, Saw, Drill";
 // a sequence of alphabetic characters
 let tool = take_while1(|c : char| c.is_alphabetic());
 
-// many `tool`s, seperated by ", "
+// many `tool`s, separated by ", "
 let mut tools = sep_by(tool, range(", "));
 
 let output : Vec<&str> = tools.easy_parse(input).unwrap().0;
