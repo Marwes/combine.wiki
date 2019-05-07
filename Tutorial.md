@@ -210,7 +210,7 @@ choice::choice( (
 // If we feed this parser with "a12" it will not succeed as the first parser only failed after already having found a 'a' successfully
 ```
 
-To fix this we need to use [`combinator::attempt`][] which makes the wrapped parser act as if it always failed on the first token. (Not that this can be slower and provide worse error messages so avoid using `attempt` unless it is necessary).
+To fix this we need to use [`combinator::attempt`][] which makes the wrapped parser act as if it always failed on the first token. (Note that this can be slower and provide worse error messages so avoid using `attempt` unless it is necessary).
 
 ```rust
 choice::choice( (
