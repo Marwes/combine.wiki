@@ -13,36 +13,34 @@ In addition to parsing slices `combine` also wants to support more constrained e
 To classify the abilities of the data source and to allow for more efficient parsing when the data source supports it, `combine` uses a trait hierarchy. You find all these traits under `combine::stream`.
 
 ```
-   ----------------------------- more capable ------------------------------->
+   ----------------------------- more capable ------------>
 
-   StreamOnce    Positioned    Resetable    RangeStreamOnce    FullRangeStream
-         ^          |              ^          |  |                    |
-         |----------┘              └----------┘  |                    |
-         └---------------------------------------┘                    |    <--- these arrows mean "requires"
-                                                                      |
-   \___________________________________/                              |
-                   Stream                                             |
-   \______________________________________________________/           |
-                        RangeStream                                   |
-                             ^                                        |
-                             └----------------------------------------┘
+   StreamOnce    Positioned    ResetStream    RangeStreamOnce
+         ^          |              ^             |  |         
+         |----------┘              └-------------┘  |         
+         └------------------------------------------┘            <--- these arrows mean "requires"
+                                                           
+   \___________________________________/                   
+                   Stream                                  
+   \_________________________________________________________/
+                        RangeStream
 ```
 
 Every data source need to implement the base trait `StreamOnce`. Depending on the capabilities of the data source, it may also implement the traits listed right of `StreamOnce`. The traits are ordered; traits to the right require more and more. `Stream` and `RangeStream` are abbreviations and are automatically implemented for data sources that implement all the traits enclosed by the braces `\__/`.
 
 ## The basic stream
 
-`StreamOnce` provides a method to gather one input element at a time. An input element is `char`, `u8` or any self defined type that implements `Clone` and `PartialEq` as is defined by the `Item` associated type. The data source does not need to provide slices of multiple elements, nor jumping back to previous positions in the stream. `StreamOnce` is also the trait that contains the most important associated types for a data source. (The `Range` and `Position` associated types are only meaningful if the data source implements `Positioned` / `RangeStreamOnce`. But because these types depend on the input `Item` type, they are all defined together. If a data source does not implement `RangeStreamOnce`, it simply sets it's `Range` type to its `Item` type.)
+`StreamOnce` provides a method to gather one input element at a time. An input element is `char`, `u8` or any self defined type that implements `Clone` and `PartialEq` as is defined by the `Token` associated type. The data source does not need to provide slices of multiple elements, nor jumping back to previous positions in the stream. `StreamOnce` is also the trait that contains the most important associated types for a data source. (The `Range` and `Position` associated types are only meaningful if the data source implements `Positioned` / `RangeStreamOnce`. But because these types depend on the input `Token` type, they are all defined together. If a data source does not implement `RangeStreamOnce`, it simply sets it's `Range` type to `&'static [Self::Token]` or `Token` type.)
 
 For reference, here is the `StreamOnce` definition:
 
 ```rust
 pub trait StreamOnce {
-    type Item: Clone + PartialEq;
+    type Token: Clone + PartialEq;
     type Range: Clone + PartialEq;
     type Position: Clone + Ord;
-    type Error: ParseError<Self::Item, Self::Range, Self::Position>;
-    fn uncons(&mut self) -> Result<Self::Item, StreamErrorFor<Self>>;
+    type Error: ParseError<Self::Token, Self::Range, Self::Position>;
+    fn uncons(&mut self) -> Result<Self::Token, StreamErrorFor<Self>>;
     fn is_partial(&self) -> bool { ... }
 }
 ```
@@ -81,16 +79,8 @@ With a `RangeStreamOnce` data source, the parser becomes able to do zero copy pa
 pub trait RangeStreamOnce: StreamOnce + Resetable {
     fn uncons_range(&mut self, size: usize) -> Result<Self::Range, StreamErrorFor<Self>>;
     fn uncons_while<F>(&mut self, f: F) -> Result<Self::Range, StreamErrorFor<Self>>
-        where F: FnMut(Self::Item) -> bool;
+        where F: FnMut(Self::Token) -> bool;
     fn distance(&self, end: &Self::Checkpoint) -> usize;
-}
-```
-
-Finally, there is `FullRangeStream`. A data source that implements this trait knows how much data it has buffered / how far it can see into the future. It provides access to the total currently available data.
-
-```rust
-pub trait FullRangeStream: RangeStream {
-    fn range(&self) -> Self::Range;
 }
 ```
 
@@ -99,7 +89,7 @@ pub trait FullRangeStream: RangeStream {
 `combine` supports `&str`, `&[T]`, `Iterator` and `Read` as data source out of the box.
 
  - `&str` and `&[T]` (if T:Clone) can just be used as input for parsing.
-   - If `T` in `&[T]` is not `Clone` or if cloning is expensive, the `SliceStream` wrapper comes to the rescue. Wrapping the input slice in this type makes the `Item` a `&T`.
+   - If `T` in `&[T]` is not `Clone` or if cloning is expensive, the `SliceStream` wrapper comes to the rescue. Wrapping the input slice in this type makes the `Token` a `&T`.
  - Any `Iterator` can be turned into a data source by wrapping it in `IteratorStream` with `IteratorStream::new(intoiter)`.
  - Any `std::io::Read` byte source can be turned into a data source by wrapping it in `ReadStream` with `ReadStream::new(read)`.
 
@@ -113,8 +103,8 @@ pub struct ReadStream<R> { ... } // R : Read
 |                         | &str               | &[T], T : Clone  | SliceStream<T>    | IteratorStream<I>  | ReadStream<R : Read>   |
 |-------------------------|--------------------|------------------|-------------------|--------------------|------------------------|
 | trait StreamOnce        | x                  | x                | x                 | x                  | x                      |
-|   ↳ type Item           |  char              |  T               |  &T               |   I::Item          |  u8                    |
-|   ↳ type Range          |  &str              |  &[T]            |  &[T]             |   I::Item          |  u8                    |
+|   ↳ type Token          |  char              |  T               |  &T               |   I::Token         |  u8                    |
+|   ↳ type Range          |  &str              |  &[T]            |  &[T]             |   I::Token         |  u8                    |
 |   ↳ type Position       |  PointerOffset     |  PointerOffset   |  PointerOffset    |   ()               |  usize                 |
 |   ↳ type Error          |  StringStreamError |  UnexpectedParse |  UnexpectedParse  |   UnexpectedParse  |  Errors<u8, u8, usize> |
 |   ↳ fn is_partial       |  return false      |  return false    |  return false     |   return false     |  return false          |
@@ -122,7 +112,6 @@ pub struct ReadStream<R> { ... } // R : Read
 | trait Resetable         | x                  | x                | x                 | x if I : Clone     |                        |
 |   ↳ type Checkpoint     |  &str              |  &[T]            |  &[T]             |                    |                        |
 | trait RangeStreamOnce   | x                  | x                | x                 |                    |                        |
-| trait FullRangeStream   | x                  | x                | x                 |                    |                        |
 | trait DefaultPositioned | x                  | x                | x                 | x                  | x                      |
 |   ↳ type Positioner     |  SourcePosition    |  IndexPositioner |  IndexPositioner  |  IndexPositioner   |  IndexPositioner       |
 ```
@@ -153,7 +142,7 @@ pub struct easy::Stream<S>(pub S);
 |                         | PartialStream<S>         | State<S, X : Positioner>         | BufferedStream<S>        | easy::Stream<S>          |
 |-------------------------|--------------------------|----------------------------------|--------------------------|--------------------------|
 | trait StreamOnce        | x if S : StreamOnce      | x                                | x                        | x if S : StreamOnce      |
-|   ↳ type Item           |  S::Item                 |  S::Item                         |  S::Item                 |  S::Item                 |
+|   ↳ type Token          |  S::Token                |  S::Token                        |  S::Token                |  S::Token                |
 |   ↳ type Range          |  S::Range                |  S::Range                        |  S::Range                |  S::Range                |
 |   ↳ type Position       |  S::Position             |  X::Positon                      |  S::Position             |  S::Position             |
 |   ↳ type Error          |  S::Error                |  S::Error                        |  S::Error                |  easy::ParseError<S>     |
@@ -162,7 +151,6 @@ pub struct easy::Stream<S>(pub S);
 | trait Resetable         | x if S : Resetable       | x if S : Resetable               | x even if S : !Resetable | x if S : Resetable       |
 |   ↳ type Checkpoint     |  S::Checkpoint           |  State<I::Checkp.., X::Checkp..> |  usize                   |  S::Checkpoint           |
 | trait RangeStreamOnce   | x if S : RangeStreamOnce | x if S : RangeStreamOnce         |                          | x if S : RangeStreamOnce |
-| trait FullRangeStream   | x if S : FullRangeStream | x if S : FullRangeStream         |                          | x if S : FullRangeStream |
 | trait DefaultPositioned |                          | x                                |                          |                          |
 |   ↳ type Positioner     |                          |  IndexPositioner                 |                          |                          |
 ```
