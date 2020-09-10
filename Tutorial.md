@@ -17,7 +17,7 @@ The code otherwise does the same parsing as 'Hello combine' example in listing A
 # 
 // Copy the fn header as is, only change ------------╮
 //                                                   v
-fn tools<'a, I>() -> impl Parser<Input = I, Output = Vec<&'a str>>
+fn tools<'a, I>() -> impl Parser<I, Output = Vec<&'a str>>
     where I: RangeStream<Item = char, Range=&'a str>,
           I::Error: ParseError<I::Item, I::Range, I::Position>,
 {
