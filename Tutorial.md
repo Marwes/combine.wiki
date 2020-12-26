@@ -18,8 +18,8 @@ The code otherwise does the same parsing as 'Hello combine' example in listing A
 // Copy the fn header as is, only change ------------╮
 //                                                   v
 fn tools<'a, I>() -> impl Parser<I, Output = Vec<&'a str>>
-    where I: RangeStream<Item = char, Range=&'a str>,
-          I::Error: ParseError<I::Item, I::Range, I::Position>,
+    where I: RangeStream<Token = char, Range=&'a str>,
+          I::Error: ParseError<I::Token, I::Range, I::Position>,
 {
     let tool = take_while1(|c : char| c.is_alphabetic());
     sep_by(tool, range(", "))
