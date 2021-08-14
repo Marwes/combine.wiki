@@ -37,7 +37,7 @@ let output = decode(input).unwrap();
 ```
 *Listing T-1 - 'Hello combine' example, extended*
 
-Any parser that we want to use more than once must be defined in the form `fn xyz() -> impl Parser`, like `tools` in the above example. To use such a parser, you must call the function instead of using it like a variable: `tools()` in listing 1-2 vs `tools` in listing 1-1.
+Any parser that we want to use more than once must be defined in the form `fn xyz() -> impl Parser`, like `tools` in the above example. To use such a parser, you must call the function instead of using it like a variable: `tools()` in listing T-1 vs `tools` in listing A-1.
 
 Whenever you create new `fn` parsers, just copy the whole `fn` header from this example, including the `where` clause. Change the function name and adapt the `Output` type. The `I::Error` line is noisy, but unfortunately necessary due to [rust-lang/rust#24159][]. If that is too noisy for you, see chapter TODO.
 
