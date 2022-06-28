@@ -119,13 +119,13 @@ Use [`char::char('x')`][char::char] for characters and [`char::string("abcde")`]
 
 Human readable formats like JSON ignore whitespace (spaces, tabs, newlines). [`char::space`][] parses all whitespace characters according to the unicode White_Space category. Look into the `parser::char` module for more predefined character classes.
 
-Use [`item::satisfy`][] to define your own character classes. For example `item::satisfy(|c| c != '\n')` parses everything except a newline. (You may not that this is in the [`item`][] module which means it works regardless of the input type).
+Use [`token::satisfy`][] to define your own character classes. For example `token::satisfy(|c| c != '\n')` parses everything except a newline. (You may not that this is in the [`token`][] module which means it works regardless of the input type).
 
 The output of each of these parsers is the `char` they have matched.
 
 [`char::space`]:https://docs.rs/combine/*/combine/parser/char/fn.space.html
-[`item::satisfy`]:https://docs.rs/combine/*/combine/parser/item/fn.satisfy.html
-[`item`]:https://docs.rs/combine/*/combine/parser/item/index.html
+[`token::satisfy`]:https://docs.rs/combine/*/combine/parser/token/fn.satisfy.html
+[`token`]:https://docs.rs/combine/*/combine/parser/token/index.html
 
 ### Parse consecutive whitespace or words
 
@@ -136,7 +136,7 @@ If you want to ignore the matched characters, you can use `repeat::skip_*` funct
  - `skip_many1(space())` - 1 or more whitespace characters
  - `skip_count(4, space())` - exactly 4 whitespace characters
  - `skip_count_min_max(1, 4, space())` - 1 to 4 whitespace characters
- - `skip_until(item::satisfy(|c| c != '\n'))` - everything until the end of line
+ - `skip_until(token::satisfy(|c| c != '\n'))` - everything until the end of line
 
 The `skip_*` combinators have the output type `()`, but they nonetheless consume from the input stream.
 
