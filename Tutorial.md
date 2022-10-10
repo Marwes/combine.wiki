@@ -119,7 +119,7 @@ Use [`char::char('x')`][char::char] for characters and [`char::string("abcde")`]
 
 Human readable formats like JSON ignore whitespace (spaces, tabs, newlines). [`char::space`][] parses all whitespace characters according to the unicode White_Space category. Look into the `parser::char` module for more predefined character classes.
 
-Use [`token::satisfy`][] to define your own character classes. For example `token::satisfy(|c| c != '\n')` parses everything except a newline. (You may not that this is in the [`token`][] module which means it works regardless of the input type).
+Use [`token::satisfy`][] to define your own character classes. For example `token::satisfy(|c| c != '\n')` parses everything except a newline. (You may note that this is in the [`token`][] module which means it works regardless of the input type).
 
 The output of each of these parsers is the `char` they have matched.
 
