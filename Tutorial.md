@@ -1,7 +1,7 @@
 
 ## Code Structure
 
-`combine` is very flexible in regards to its data source and error handling but for the sake of keeping this tutorial simple I will assume that your input is `&str` and that you want extended error information. If you need another input source or want to customize the errors used, see the chapter "Inner Machinery" for all the options.
+`combine` is very flexible in regards to its data source and error handling but for the sake of keeping this tutorial simple I will assume that your input is `&str` and that you want extended error information. If you need another input source or want to customize the errors used, see the chapter "Input Machinery" for all the options.
 
 Let's start by structuring your parsing code correctly from the beginning.
 The 'Hello combine' example works, but only because it only uses the each parser once. To make it re-usable and testable we package it into a function. We also add the `decode()` function to make handle some organizational stuff like transforming the error type.
